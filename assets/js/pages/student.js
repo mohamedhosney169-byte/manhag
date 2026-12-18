@@ -58,6 +58,23 @@ if (session) {
     renderExams();
   }
 
+  async function loadParentRequests() {
+    try {
+      const list = await api.pendingParentRequests();
+      const card = ui.qs("#parentReqCard");
+      if (!card) return;
+      card.hidden = !list.length;
+      ui.qs("#parentReqList").innerHTML = list.map((r) => `
+        <div class="row row--between" style="border-bottom:1px solid var(--line);padding:.5rem 0">
+          <span class="small">طلب ربط من ولي أمر${r.requestedAt ? ` · ${ui.fmtDate(r.requestedAt)}` : ""}</span>
+          <div class="row" style="gap:.4rem">
+            <button class="btn btn--ok btn--sm" type="button" data-approve-parent="${r.parentId}">موافقة</button>
+            <button class="btn btn--danger btn--sm" type="button" data-reject-parent="${r.parentId}">رفض</button>
+          </div>
+        </div>`).join("");
+    } catch (err) { console.warn(err); }
+  }
+
   async function loadNotifications() {
     notifications = await api.listNotifications(30);
     renderNotifications();
@@ -310,9 +327,22 @@ if (session) {
     } finally { ui.setBusy(btn, false); }
   });
 
+  document.addEventListener("click", async (e) => {
+    const ap = e.target.closest("[data-approve-parent]");
+    const rj = e.target.closest("[data-reject-parent]");
+    if (!ap && !rj) return;
+    const id = (ap || rj).dataset[ap ? "approveParent" : "rejectParent"];
+    try {
+      await api.approveParentLink(id, !!ap);
+      await loadParentRequests();
+      ui.toast(ap ? "تمت الموافقة على الربط" : "تم رفض الطلب", "ok");
+    } catch (err) { ui.toast(err.message || "تعذّر التحديث", "err"); }
+  });
+
   try {
     await loadClasses();
     await loadClass();
+    await loadParentRequests();
     showTab("classes");
     await api.recordSession(`${navigator.platform || "جهاز"} · ${navigator.language || ""}`).catch(() => {});
   } catch (err) {
