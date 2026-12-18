@@ -867,4 +867,251 @@ create policy submissions_objects_read on storage.objects for select to authenti
   );
 
 
+-- ---------------------------------------------------------------------------
+-- 9) طلبات الانضمام للفصول: الطالب يختار المعلم ويبعت طلب، والمعلم يوافق أو يرفض
+--    ليه جدول جديد (join_requests) ومش عمود status على class_members؟
+--    عشان is_class_member() هي اللي كل سياسات المحتوى بتعتمد عليها (دروس،
+--    واجبات، اختبارات، ملفات). لو خزّنا الطلب المعلّق في class_members كان
+--    الطالب هيشوف محتوى الفصل قبل الموافقة. كده الفصل ما بيفتحش غير بعد
+--    الموافقة، والجداول والسياسات القديمة فضلت زي ما هي.
+--    الإضافة والقرار بيتمّوا من خلال دوال (security definer)، مفيش insert
+--    مباشر من المتصفح على الجدول.
+-- ---------------------------------------------------------------------------
+create table if not exists public.join_requests (
+  id         uuid primary key default gen_random_uuid(),
+  class_id   uuid not null references public.classes (id) on delete cascade,
+  student_id uuid not null references public.profiles (id) on delete cascade,
+  status     text not null default 'pending',
+  message    text,
+  created_at timestamptz not null default now(),
+  decided_at timestamptz,
+  decided_by uuid references public.profiles (id) on delete set null,
+  unique (class_id, student_id)
+);
+
+do $$ begin
+  alter table public.join_requests add constraint join_requests_status_chk
+    check (status in ('pending', 'approved', 'rejected'));
+exception when duplicate_object then null; end $$;
+
+create index if not exists join_requests_class_idx on public.join_requests (class_id, status, created_at desc);
+create index if not exists join_requests_student_idx on public.join_requests (student_id, created_at desc);
+
+alter table public.join_requests enable row level security;
+
+-- الطالب بيشوف طلباته، والمعلم بيشوف طلبات فصوله، والمدير بيشوف الكل
+drop policy if exists join_requests_select on public.join_requests;
+create policy join_requests_select on public.join_requests for select to authenticated
+  using (student_id = auth.uid() or public.is_class_teacher(class_id) or public.is_manager());
+
+-- الطالب يقدر يلغي طلبه
+drop policy if exists join_requests_delete on public.join_requests;
+create policy join_requests_delete on public.join_requests for delete to authenticated
+  using (student_id = auth.uid() or public.is_manager());
+
+grant select, delete on public.join_requests to authenticated;
+
+-- قايمة المعلمين والفصول المتاحة للطالب.
+-- بترجّع بيانات محدودة (اسم المعلم وتخصصه وفصوله) ومش بتفتح جدول classes
+-- لكل المستخدمين، فكود الدعوة ووصف الفصول مش بيتسرّبوا.
+create or replace function public.list_teachers_for_student()
+returns table (
+  teacher_uid    uuid,
+  teacher_name   text,
+  teacher_spec   text,
+  active_classes integer,
+  total_students integer,
+  class_list     jsonb
+)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select
+    p.id,
+    coalesce(nullif(p.full_name, ''), p.username, 'معلم'),
+    coalesce(p.specialization, ''),
+    (select count(*)::int from public.classes c where c.teacher_id = p.id and c.is_active),
+    (select count(distinct m.student_id)::int
+       from public.class_members m
+       join public.classes c on c.id = m.class_id
+      where c.teacher_id = p.id),
+    coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', c.id,
+               'name', c.name,
+               'gradeLevel', coalesce(c.grade_level, ''),
+               'studentsCount', (select count(*)::int from public.class_members m where m.class_id = c.id),
+               'joined', exists (
+                 select 1 from public.class_members m
+                 where m.class_id = c.id and m.student_id = auth.uid()
+               ),
+               'requestStatus', (
+                 select jr.status from public.join_requests jr
+                 where jr.class_id = c.id and jr.student_id = auth.uid()
+               )
+             ) order by c.name)
+      from public.classes c
+      where c.teacher_id = p.id and c.is_active
+    ), '[]'::jsonb)
+  from public.profiles p
+  where p.role = 'teacher' and p.status = 'active'
+  order by 2;
+$$;
+
+grant execute on function public.list_teachers_for_student() to authenticated;
+
+-- الطالب يبعت طلب انضمام لفصل
+create or replace function public.request_class_join(p_class_id uuid, p_message text default null)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid     uuid := auth.uid();
+  v_role    public.user_role;
+  v_name    text;
+  v_teacher uuid;
+  v_class   text;
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select role, coalesce(nullif(full_name, ''), username)
+    into v_role, v_name
+    from public.profiles where id = v_uid;
+
+  if v_role is distinct from 'student' then
+    raise exception 'not_a_student';
+  end if;
+
+  select teacher_id, name into v_teacher, v_class
+    from public.classes
+   where id = p_class_id and is_active;
+
+  if v_teacher is null then
+    raise exception 'class_not_found';
+  end if;
+
+  if exists (
+    select 1 from public.class_members m
+    where m.class_id = p_class_id and m.student_id = v_uid
+  ) then
+    raise exception 'already_member';
+  end if;
+
+  insert into public.join_requests (class_id, student_id, status, message)
+  values (p_class_id, v_uid, 'pending', nullif(btrim(coalesce(p_message, '')), ''))
+  on conflict (class_id, student_id) do update
+     set status     = 'pending',
+         message    = excluded.message,
+         created_at = now(),
+         decided_at = null,
+         decided_by = null;
+
+  insert into public.notifications (class_id, recipient_id, sender_id, title, body, kind)
+  values (p_class_id, v_teacher, v_uid, 'طلب انضمام جديد',
+          coalesce(v_name, 'طالب') || ' طلب الانضمام لفصل ' || coalesce(v_class, ''), 'join_request');
+
+  return 'pending';
+end;
+$$;
+
+grant execute on function public.request_class_join(uuid, text) to authenticated;
+
+-- المعلم يوافق أو يرفض. الموافقة بتضيف الطالب في class_members فورًا.
+create or replace function public.decide_join_request(p_request_id uuid, p_approve boolean default true)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_req     public.join_requests;
+  v_teacher uuid;
+  v_class   text;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select * into v_req from public.join_requests where id = p_request_id;
+  if v_req.id is null then
+    raise exception 'request_not_found';
+  end if;
+
+  select teacher_id, name into v_teacher, v_class
+    from public.classes where id = v_req.class_id;
+
+  if not (v_teacher = auth.uid() or public.is_manager()) then
+    raise exception 'not_your_class';
+  end if;
+
+  if coalesce(p_approve, true) then
+    insert into public.class_members (class_id, student_id)
+    values (v_req.class_id, v_req.student_id)
+    on conflict (class_id, student_id) do nothing;
+
+    update public.join_requests
+       set status = 'approved', decided_at = now(), decided_by = auth.uid()
+     where id = p_request_id;
+
+    insert into public.notifications (class_id, recipient_id, sender_id, title, body, kind)
+    values (v_req.class_id, v_req.student_id, auth.uid(), 'تم قبول طلب الانضمام',
+            'اتقبلت في فصل ' || coalesce(v_class, '') || ' — الفصل بقى في «فصولي».', 'join_request');
+
+    return 'approved';
+  end if;
+
+  update public.join_requests
+     set status = 'rejected', decided_at = now(), decided_by = auth.uid()
+   where id = p_request_id;
+
+  insert into public.notifications (class_id, recipient_id, sender_id, title, body, kind)
+  values (v_req.class_id, v_req.student_id, auth.uid(), 'طلب الانضمام اترفض',
+          'طلبك للانضمام لفصل ' || coalesce(v_class, '') || ' اترفض.', 'join_request');
+
+  return 'rejected';
+end;
+$$;
+
+grant execute on function public.decide_join_request(uuid, boolean) to authenticated;
+
+-- قايمة الطلبات لصاحب الفصل (اسم الطالب وإيميله مش متاحين له قبل كده،
+-- لأن profiles_teacher_read_students بيفتح لطلابه بس)
+create or replace function public.list_join_requests(p_class_id uuid default null)
+returns table (
+  req_id         uuid,
+  req_class_id   uuid,
+  req_class_name text,
+  req_student_id uuid,
+  req_student    text,
+  req_username   text,
+  req_email      text,
+  req_status     text,
+  req_message    text,
+  req_created_at timestamptz,
+  req_decided_at timestamptz
+)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select jr.id, jr.class_id, c.name, jr.student_id,
+         coalesce(nullif(p.full_name, ''), p.username, 'طالب'),
+         p.username, p.email, jr.status, jr.message, jr.created_at, jr.decided_at
+  from public.join_requests jr
+  join public.classes c on c.id = jr.class_id
+  join public.profiles p on p.id = jr.student_id
+  where (c.teacher_id = auth.uid() or public.is_manager())
+    and (p_class_id is null or jr.class_id = p_class_id)
+  order by case when jr.status = 'pending' then 0 else 1 end, jr.created_at desc;
+$$;
+
+grant execute on function public.list_join_requests(uuid) to authenticated;
+
 set check_function_bodies = on;
