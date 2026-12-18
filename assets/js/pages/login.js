@@ -13,7 +13,6 @@ const passwordInput = ui.qs("#password");
 const rememberInput = ui.qs("#remember");
 const loginBtn = ui.qs("#loginBtn");
 const formError = ui.qs("#formError");
-const googleBtn = ui.qs("#googleBtn");
 const demoBox = ui.qs("#demoBox");
 
 const completeModal = ui.qs("#completeModal");
@@ -71,25 +70,6 @@ form.addEventListener("submit", async (e) => {
   } catch (err) {
     ui.showError(formError, err.message || "تعذّر تسجيل الدخول");
     ui.setBusy(loginBtn, false);
-  }
-});
-
-/* ------------------------------ الدخول بجوجل ------------------------------ */
-googleBtn.addEventListener("click", async () => {
-  ui.showError(formError, "");
-  ui.setBusy(googleBtn, true, "بيتم الاتصال بجوجل…");
-  try {
-    const result = await api.signInWithGoogle();
-    if (result?.redirected) return;               // الصفحة بتتنقل لجوجل دلوقتي
-    if (result?.needsSignup) {
-      ui.setBusy(googleBtn, false);
-      openComplete();
-      return;
-    }
-    goNext();
-  } catch (err) {
-    ui.showError(formError, err.message || "تعذّر الدخول بجوجل");
-    ui.setBusy(googleBtn, false);
   }
 });
 
