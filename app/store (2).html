@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>المتجر — منهاج</title>
+  <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/styles.css">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("edu_theme");
+        if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+        else if (window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="app__main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page">
+        <div class="page__head">
+          <h1>متجر الكورسات</h1>
+          <p class="muted">كورسات المعلمين — تشتريها وتفتح دروسها على طول بعد تأكيد الدفع</p>
+        </div>
+        <div id="storeGrid">
+          <div class="skeleton" style="height:120px"></div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- تفاصيل كورس -->
+  <div class="modal" id="courseModal" hidden>
+    <div class="modal__dialog" role="dialog" aria-modal="true" aria-labelledby="courseTitle" style="max-width:640px">
+      <h3 id="courseTitle">كورس</h3>
+      <p class="muted small" id="courseMeta"></p>
+      <div id="courseBody" class="stack" style="margin:.7rem 0"></div>
+      <div id="buyBox"></div>
+      <div class="modal__foot">
+        <button class="btn btn--ghost" type="button" data-close="courseModal">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- إثبات تحويل شراء كورس -->
+  <div class="modal" id="buyModal" hidden>
+    <div class="modal__dialog" role="dialog" aria-modal="true" aria-labelledby="buyTitle" style="max-width:560px">
+      <h3 id="buyTitle">إرسال إثبات التحويل</h3>
+      <p class="muted small" id="buyMeta"></p>
+      <div class="field">
+        <label for="buyReference">رقم المحفظة اللي حوّلت منها (اختياري)</label>
+        <input class="input" id="buyReference" dir="ltr" placeholder="01xxxxxxxxx">
+      </div>
+      <div class="field">
+        <label for="buyProof">صورة التحويل</label>
+        <input class="input" id="buyProof" type="file" accept="image/*">
+      </div>
+      <div class="field">
+        <label for="buyNote">ملاحظة (اختياري)</label>
+        <input class="input" id="buyNote">
+      </div>
+      <p class="formerror" id="buyError" hidden></p>
+      <div class="modal__foot">
+        <button class="btn btn--ghost" type="button" data-close="buyModal">إلغاء</button>
+        <button class="btn btn--primary" type="button" id="buySubmit">إرسال الإثبات</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts"></div>
+  <script type="module" src="../assets/js/pages/store.js"></script>
+</body>
+</html>
