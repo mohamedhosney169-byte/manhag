@@ -694,7 +694,8 @@ export function createSupabaseBackend(config) {
       if (error) throw mapError(error);
       return (data || []).map((l) => ({
         id: l.id, classId: l.class_id, unitId: l.unit_id, title: l.title,
-        content: l.content || "", sortOrder: l.sort_order, isPublished: l.is_published
+        content: l.content || "", sortOrder: l.sort_order, isPublished: l.is_published,
+        isPreview: !!l.is_preview
       }));
     },
 
@@ -729,6 +730,7 @@ export function createSupabaseBackend(config) {
         id: m.id, classId: m.class_id, lessonId: m.lesson_id, title: m.title,
         filePath: m.file_path, fileName: m.file_name, mimeType: m.mime_type,
         sizeBytes: Number(m.size_bytes || 0),
+        isPreview: !!m.is_preview,
         createdAt: m.created_at ? new Date(m.created_at).getTime() : null
       }));
     },
@@ -1162,6 +1164,158 @@ export function createSupabaseBackend(config) {
       });
       if (error) throw mapError(error);
       return data;
+    },
+
+    /* ---------------------- المرحلة 4: اشتراكات ودفع وشات ---------------------- */
+    async teacherProfile(teacherId) {
+      const { data, error } = await client.rpc("teacher_public_profile", { p_teacher: teacherId });
+      if (error) throw mapError(error);
+      return data || null;
+    },
+
+    async saveTeacherProfile(p) {
+      const { data, error } = await client.rpc("save_teacher_profile", {
+        p_headline: p.headline || null,
+        p_about: p.about || null,
+        p_subjects: p.subjects || null,
+        p_experience: p.experience === "" || p.experience === undefined || p.experience === null ? null : Number(p.experience),
+        p_content_price: Number(p.contentPrice || 0),
+        p_content_days: Number(p.contentDays || 30),
+        p_session_price: Number(p.sessionPrice || 0),
+        p_payment_note: p.paymentNote || null,
+        p_is_public: p.isPublic !== false
+      });
+      if (error) throw mapError(error);
+      return data;
+    },
+
+    async teacherDirectory() {
+      const { data, error } = await client.rpc("student_teacher_directory");
+      if (error) throw mapError(error);
+      return (data || []).map((t) => ({
+        teacherId: t.teacher_uid,
+        teacherName: t.teacher_name || "",
+        specialization: t.teacher_spec || "",
+        headline: t.headline || "",
+        contentPrice: Number(t.content_price || 0),
+        contentDays: Number(t.content_days || 30),
+        sessionPrice: Number(t.session_price || 0),
+        classesCount: Number(t.active_classes || 0),
+        studentsCount: Number(t.total_students || 0),
+        subStatus: t.sub_status || null,
+        classes: (t.class_list || []).map((c) => ({
+          id: c.id, name: c.name, gradeLevel: c.gradeLevel || "",
+          studentsCount: Number(c.studentsCount || 0), joined: !!c.joined,
+          requestStatus: c.requestStatus || null
+        }))
+      }));
+    },
+
+    async requestSubscription(teacherId, kind = "content", note) {
+      const { data, error } = await client.rpc("request_subscription", {
+        p_teacher: teacherId, p_kind: kind, p_note: note || null
+      });
+      if (error) throw mapError(error);
+      return data;
+    },
+
+    async decideSubscriptionRequest(id, approve = true, note) {
+      const { data, error } = await client.rpc("decide_subscription_request", {
+        p_request: id, p_approve: !!approve, p_note: note || null
+      });
+      if (error) throw mapError(error);
+      return data;
+    },
+
+    async submitPayment({ requestId, teacherId, amount, reference, proofFile, note }) {
+      const { data: session } = await client.auth.getSession();
+      const uid = session?.session?.user?.id;
+      if (!uid) throw fail("لازم تسجّل دخول الأول");
+      if (!proofFile) throw fail("ارفع صورة التحويل الأول");
+      const safe = String(proofFile.name || "proof").replace(/[^\w.\-\u0600-\u06FF]+/g, "_").slice(-80);
+      const path = `${uid}/${teacherId}/${Date.now()}-${safe}`;
+      const { error: upErr } = await client.storage.from("payments")
+        .upload(path, proofFile, { upsert: false, contentType: proofFile.type || "application/octet-stream" });
+      if (upErr) throw mapError(upErr);
+      const { data, error } = await client.rpc("submit_payment", {
+        p_request: requestId,
+        p_amount: amount === "" || amount === undefined || amount === null ? null : Number(amount),
+        p_reference: reference || null,
+        p_proof_path: path,
+        p_note: note || null
+      });
+      if (error) throw mapError(error);
+      return data;
+    },
+
+    async confirmPayment(id, approve = true, note) {
+      const { data, error } = await client.rpc("confirm_payment", {
+        p_payment: id, p_approve: !!approve, p_note: note || null
+      });
+      if (error) throw mapError(error);
+      return data;
+    },
+
+    async mySubscriptions() {
+      const { data, error } = await client.rpc("my_teacher_subscriptions");
+      if (error) throw mapError(error);
+      return data || [];
+    },
+
+    async teacherSubscriptionBoard() {
+      const { data, error } = await client.rpc("teacher_subscription_board");
+      if (error) throw mapError(error);
+      return data || { requests: [], payments: [], subscribers: [], revenue: {} };
+    },
+
+    async allPayments() {
+      const { data, error } = await client.rpc("all_payments");
+      if (error) throw mapError(error);
+      return data || [];
+    },
+
+    async paymentProofUrl(path, seconds = 3600) {
+      if (!path) return "";
+      const { data, error } = await client.storage.from("payments").createSignedUrl(path, seconds);
+      if (error) throw mapError(error);
+      return data.signedUrl;
+    },
+
+    // محادثة مباشرة بين المستخدم الحالي وطرف تاني (الطالب والمعلم)
+    async chatThread(otherId, limit = 200) {
+      const { data: session } = await client.auth.getSession();
+      const me = session?.session?.user?.id;
+      if (!me) return [];
+      const { data, error } = await client.from("messages").select("*")
+        .or(`and(sender_id.eq.${me},recipient_id.eq.${otherId}),and(sender_id.eq.${otherId},recipient_id.eq.${me})`)
+        .order("created_at", { ascending: true }).limit(limit);
+      if (error) throw mapError(error);
+      return (data || []).map((m) => ({
+        id: m.id, senderId: m.sender_id, recipientId: m.recipient_id, body: m.body,
+        createdAt: m.created_at ? new Date(m.created_at).getTime() : null
+      }));
+    },
+
+    async sendChatMessage(otherId, body) {
+      const { data: session } = await client.auth.getSession();
+      const me = session?.session?.user?.id;
+      if (!me) throw fail("لازم تسجّل دخول الأول");
+      const { data, error } = await client.from("messages")
+        .insert({ sender_id: me, recipient_id: otherId, body }).select("id").single();
+      if (error) throw mapError(error);
+      return { id: data.id };
+    },
+
+    async setLessonPreview(id, isPreview) {
+      const { error } = await client.from("lessons").update({ is_preview: !!isPreview }).eq("id", id);
+      if (error) throw mapError(error);
+      return { id, isPreview: !!isPreview };
+    },
+
+    async setMaterialPreview(id, isPreview) {
+      const { error } = await client.from("materials").update({ is_preview: !!isPreview }).eq("id", id);
+      if (error) throw mapError(error);
+      return { id, isPreview: !!isPreview };
     },
 
     async childProgress(studentId) {

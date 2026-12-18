@@ -565,6 +565,23 @@ export function createMockBackend() {
     async teacherJoinRequests() { return []; },
     async decideJoinRequest() { throw fail("not-configured"); },
 
+    /* ------------------------------ المرحلة 4 ------------------------------ */
+    async teacherProfile() { return null; },
+    async saveTeacherProfile() { throw fail("not-configured"); },
+    async teacherDirectory() { return []; },
+    async requestSubscription() { throw fail("not-configured"); },
+    async decideSubscriptionRequest() { throw fail("not-configured"); },
+    async submitPayment() { throw fail("not-configured"); },
+    async confirmPayment() { throw fail("not-configured"); },
+    async mySubscriptions() { return []; },
+    async teacherSubscriptionBoard() { return { requests: [], payments: [], subscribers: [], revenue: {} }; },
+    async allPayments() { return []; },
+    async paymentProofUrl() { throw fail("not-configured"); },
+    async chatThread() { return []; },
+    async sendChatMessage() { throw fail("not-configured"); },
+    async setLessonPreview() { throw fail("not-configured"); },
+    async setMaterialPreview() { throw fail("not-configured"); },
+
     async resetDemoData() {
       localStorage.removeItem(DB_KEY);
       localStorage.removeItem(SESSION_KEY);
