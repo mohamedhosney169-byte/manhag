@@ -44,6 +44,7 @@
         <div class="tabs" role="tablist">
           <button class="tab is-active" type="button" data-tab="classes" role="tab">فصولي</button>
           <button class="tab" type="button" data-tab="students" role="tab">الطلاب <span class="count" id="studentsCount" hidden>0</span></button>
+          <button class="tab" type="button" data-tab="joins" role="tab">طلبات الانضمام <span class="count" id="joinsCount" hidden>0</span></button>
           <button class="tab" type="button" data-tab="curriculum" role="tab">المنهج</button>
           <button class="tab" type="button" data-tab="exams" role="tab">الاختبارات</button>
           <button class="tab" type="button" data-tab="sessions" role="tab">جدول الحصص</button>
@@ -73,6 +74,27 @@
               <table class="table">
                 <thead><tr><th>الطالب</th><th>البريد</th><th>تاريخ الانضمام</th><th style="text-align:end">إجراءات</th></tr></thead>
                 <tbody id="studentsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- طلبات الانضمام -->
+        <section id="tab-joins" hidden>
+          <div class="card" style="margin-bottom:1rem">
+            <div class="card__head">
+              <div><h3>طلبات جديدة</h3><p class="muted small">طلاب بعتوا طلب انضمام لفصولك. «موافقة» بتضيف الطالب للفصل على طول.</p></div>
+            </div>
+            <div id="joinPendingList"></div>
+          </div>
+          <div class="card">
+            <div class="card__head">
+              <div><h3>قايمة الانتظار</h3><p class="muted small">كل الطلبات وحالتها: بانتظار الموافقة / مقبول / مرفوض.</p></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th>الطالب</th><th>الفصل</th><th>تاريخ الطلب</th><th>الحالة</th></tr></thead>
+                <tbody id="joinAllBody"></tbody>
               </table>
             </div>
           </div>
