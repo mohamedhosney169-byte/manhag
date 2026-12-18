@@ -53,6 +53,48 @@ if (session) {
     }, 250);
   }
 
+  /* ------------------------------ سجل الجلسات ------------------------------ */
+  async function loadSessions() {
+    const box = ui.qs("#sessionsList");
+    if (!box) return;
+    try {
+      const list = await api.listSessions();
+      box.innerHTML = list.length
+        ? list.map((s) => `
+            <div class="row row--between" style="border-bottom:1px solid var(--line);padding:.4rem 0">
+              <div><strong class="small">${ui.esc(s.device || "جهاز")}</strong>
+                <div class="tiny muted">${ui.fmtDateTime(s.createdAt)}${s.revokedAt ? " · مغلقة" : ""}</div></div>
+              ${s.revokedAt ? "" : `<button class="btn btn--ghost btn--sm" type="button" data-revoke="${s.id}">إغلاق</button>`}
+            </div>`).join("")
+        : `<p class="small muted">مفيش جلسات مسجلة بعد.</p>`;
+    } catch (err) {
+      box.innerHTML = `<p class="small muted">${ui.esc(err.message || "تعذّر تحميل الجلسات")}</p>`;
+    }
+  }
+  loadSessions();
+
+  ui.qs("#clearSessionsBtn")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    ui.setBusy(btn, true, "بيتم المسح…");
+    try {
+      const res = await api.clearOldSessions();
+      await loadSessions();
+      ui.toast(res.deleted ? `تم مسح ${res.deleted} جلسة` : "مفيش جلسات قديمة", "ok");
+    } catch (err) {
+      ui.toast(err.message || "تعذّر المسح", "err");
+    } finally { ui.setBusy(btn, false); }
+  });
+
+  document.addEventListener("click", async (e) => {
+    const rv = e.target.closest("[data-revoke]");
+    if (!rv) return;
+    try {
+      await api.revokeSession(rv.dataset.revoke);
+      await loadSessions();
+      ui.toast("تم إغلاق الجلسة", "ok", 1500);
+    } catch (err) { ui.toast(err.message || "تعذّر الإغلاق", "err"); }
+  });
+
   /* ------------------------------ تغيير كلمة المرور ------------------------------ */
   ui.qs("#resetPasswordBtn").addEventListener("click", async (e) => {
     const btn = e.currentTarget;

@@ -146,6 +146,12 @@ if (session) {
     (profile.role === "teacher" || profile.role === "manager")
       ? { href: "teacher.html", icon: "book", title: "لوحة المعلم", desc: "الفصول والطلاب والمنهج والحصص" }
       : null,
+    (profile.role === "student" || profile.role === "teacher" || profile.role === "manager")
+      ? { href: "student.html", icon: "cap", title: "لوحة الطالب", desc: "الدروس والواجبات والاختبارات" }
+      : null,
+    (profile.role === "parent" || profile.role === "manager")
+      ? { href: "parent.html", icon: "users", title: "لوحة ولي الأمر", desc: "متابعة الأبناء والدرجات" }
+      : null,
     { href: "profile.html", icon: "user", title: "ملفي الشخصي", desc: "بياناتك ودورك" },
     { href: "settings.html", icon: "settings", title: "الإعدادات", desc: "التنبيهات والمظهر" },
     { href: "support.html", icon: "help", title: "الدعم الفني", desc: "مشكلة؟ ابعتلنا" },

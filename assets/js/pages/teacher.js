@@ -59,8 +59,36 @@ if (session) {
   }
 
   /* ------------------------------ تحميل ------------------------------ */
+  async function renderEarnings() {
+    const sec = ui.qs("#tab-classes");
+    if (!sec) return;
+    let e = null;
+    try { e = await api.teacherEarnings(); } catch (err) { console.warn(err); }
+    if (!e) return;
+    let box = ui.qs("#earningsCard");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "earningsCard";
+      box.style.marginBottom = "1rem";
+      sec.insertBefore(box, sec.firstChild);
+    }
+    const pct = e.commissionMode === "percent" ? `${e.teacherPct}%` : "بدون نسبة";
+    box.innerHTML = `
+      <div class="grid grid--stats">
+        <div class="stat"><div class="stat__icon">${ui.icon("users")}</div>
+          <div><div class="stat__num">${e.studentsCount}</div><div class="stat__label">طالب مشترك</div></div></div>
+        <div class="stat"><div class="stat__icon" style="background:var(--ok-soft);color:var(--ok)">${ui.icon("chart")}</div>
+          <div><div class="stat__num">${e.payingStudents}</div><div class="stat__label">طالب باشتراك ساري</div></div></div>
+        <div class="stat"><div class="stat__icon" style="background:var(--accent-soft);color:var(--accent-600)">${ui.icon("chart")}</div>
+          <div><div class="stat__num">${Math.round(e.teacherShare)}</div><div class="stat__label">نصيبك (${pct})</div></div></div>
+        <div class="stat"><div class="stat__icon" style="background:var(--brand-soft);color:var(--brand-500)">${ui.icon("chart")}</div>
+          <div><div class="stat__num">${Math.round(e.totalPaid)}</div><div class="stat__label">إجمالي المدفوع لطلابك</div></div></div>
+      </div>`;
+  }
+
   async function loadClasses() {
     classes = await api.listClasses();
+    await renderEarnings();
     if (!classes.find((c) => c.id === currentId)) currentId = classes[0]?.id || null;
     if (currentId) localStorage.setItem(CLASS_KEY, currentId);
     renderClassSelect();
