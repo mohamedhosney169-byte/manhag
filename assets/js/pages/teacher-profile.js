@@ -78,7 +78,7 @@ if (session) {
       </div></div>`;
     } else if (req && req.status === "approved") {
       actionHtml = `<div class="notice notice--warn"><span data-icon="info"></span><div>
-        المعلم وافق على اشتراك ${kindLabel(req.kind)} — حوّل ${money(req.price)} وابعت صورة التحويل عشان يتفعّل.
+        المعلم وافق على اشتراك ${kindLabel(req.kind)} — حوّل ${money(req.price)} على محفظة المنصة${prof.wallet ? ` <strong dir="ltr">${ui.esc(prof.wallet)}</strong>` : ""} وابعت صورة التحويل. الاشتراك بيتفعّل بعد ما الإدارة تتأكد من التحويل.
       </div>
       <button class="btn btn--primary btn--sm" type="button" data-pay="${req.kind}" style="margin-top:.5rem">ارفع إثبات التحويل</button></div>`;
     } else if (sub && sub.status === "expired") {
@@ -270,7 +270,8 @@ if (session) {
       ui.qs("#payReference").value = "";
       ui.qs("#payNote").value = "";
       ui.qs("#payProof").value = "";
-      ui.qs("#payMeta").textContent = `اشتراك ${kindLabel(payKind)} — ${money(prof.myRequest?.price || 0)}`;
+      ui.qs("#payMeta").textContent = `اشتراك ${kindLabel(payKind)} — ${money(prof.myRequest?.price || 0)}` +
+        (prof.wallet ? ` · حوّل على محفظة المنصة: ${prof.wallet}` : "");
       ui.showError(ui.qs("#payError"), "");
       ui.qs("#payModal").hidden = false;
       return;
@@ -310,7 +311,7 @@ if (session) {
       });
       ui.qs("#payModal").hidden = true;
       await load();
-      ui.toast("الإثبات اتبعت — استنى تأكيد المعلم", "ok", 6000);
+      ui.toast("الإثبات اتبعت — استنى تأكيد الإدارة", "ok", 6000);
     } catch (err) {
       ui.showError(ui.qs("#payError"), err.message || "تعذّر إرسال الإثبات");
     } finally {

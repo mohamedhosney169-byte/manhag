@@ -18,6 +18,37 @@ if (session) {
     subtitle: ROLES[profile.role]?.label || "بانتظار الموافقة"
   });
 
+  /* ------------------------------ نسبة المنصة (للمدير) ------------------------------ */
+  if (profile.role === "manager") {
+    const card = ui.qs("#platformSettingsCard");
+    const form = ui.qs("#pctForm");
+    if (card) card.hidden = false;
+    api.walletSummary().then((s) => {
+      const input = ui.qs("#platformPct");
+      if (input && document.activeElement !== input) input.value = Number(s.pct || 0);
+      const w = ui.qs("#platformWallet");
+      if (w) w.textContent = s.wallet || "—";
+    }).catch(() => {});
+    form?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = ui.qs("#pctSave");
+      const val = Number(ui.qs("#platformPct").value);
+      if (!Number.isFinite(val) || val < 0 || val > 100) {
+        ui.toast("النسبة لازم تكون من 0 لـ 100", "err");
+        return;
+      }
+      ui.setBusy(btn, true, "بيتحفظ…");
+      try {
+        await api.setPlatformCommissionPct(val);
+        ui.toast(`اتحفظت النسبة ${val}% — بتسري على الاشتراكات الجديدة`, "ok", 5000);
+      } catch (err) {
+        ui.toast(err.message || "تعذّر حفظ النسبة", "err");
+      } finally {
+        ui.setBusy(btn, false);
+      }
+    });
+  }
+
   const prefs = profile.prefs || {};
   const switches = {
     notifyEmail: ui.qs("#notifyEmail"),
