@@ -550,6 +550,7 @@ export function createMockBackend() {
     async submitAssignment() { throw fail("not-configured"); },
     async submitExam() { throw fail("not-configured"); },
     async requestParentLink() { throw fail("not-configured"); },
+    async pendingParentRequests() { return []; },
     async approveParentLink() { throw fail("not-configured"); },
     async teacherEarnings() { return { studentsCount: 0, payingStudents: 0, totalPaid: 0, teacherShare: 0, platformShare: 0, commissionMode: "none", teacherPct: 0 }; },
     async recordSession() { return null; },

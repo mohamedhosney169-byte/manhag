@@ -1065,14 +1065,34 @@ export function createSupabaseBackend(config) {
       }));
     },
 
-    async approveParentLink(studentId) {
+    async pendingParentRequests() {
       const { data: session } = await client.auth.getSession();
       const uid = session?.session?.user?.id;
-      const { error } = await client.from("parent_links")
-        .update({ status: "approved", approved_at: new Date().toISOString() })
-        .eq("student_id", uid || studentId).eq("parent_id", studentId);
+      if (!uid) return [];
+      const { data, error } = await client.from("parent_links")
+        .select("parent_id, requested_at, status").eq("student_id", uid).eq("status", "pending");
       if (error) throw mapError(error);
-      return { studentId };
+      return (data || []).map((l) => ({
+        parentId: l.parent_id,
+        requestedAt: l.requested_at ? new Date(l.requested_at).getTime() : null
+      }));
+    },
+
+    async approveParentLink(parentId, approve = true) {
+      const { data: session } = await client.auth.getSession();
+      const uid = session?.session?.user?.id;
+      if (!uid) throw fail("لازم تسجّل دخول الأول");
+      if (approve) {
+        const { error } = await client.from("parent_links")
+          .update({ status: "approved", approved_at: new Date().toISOString() })
+          .eq("student_id", uid).eq("parent_id", parentId);
+        if (error) throw mapError(error);
+      } else {
+        const { error } = await client.from("parent_links")
+          .delete().eq("student_id", uid).eq("parent_id", parentId);
+        if (error) throw mapError(error);
+      }
+      return { parentId, approve };
     },
 
     async childProgress(studentId) {
