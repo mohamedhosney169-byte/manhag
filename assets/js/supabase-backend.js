@@ -69,6 +69,12 @@ function mapError(error) {
     [/not_your_session/i, "الحصة دي مش بتاعتك"],
     [/not_your_subscription/i, "الاشتراك ده مش تبعك"],
     [/not_enrolled/i, "لازم تشتري الكورس الأول"],
+    [/not_teacher/i, "الخطوة دي لمعلم الفصل بس"],
+    [/no_active_stream/i, "مفيش بث شغال دلوقتي في الفصل ده"],
+    [/bad_code/i, "كود الدخول غلط، راجع الكود مع المعلم"],
+    [/no_subscription/i, "اشتراكك مش ساري، جدّد الاشتراك عشان تدخل البث"],
+    [/session_not_found/i, "البث مش موجود"],
+    [/not_member/i, "انت مش عضو في الفصل ده"],
     [/already_cancelled/i, "الحصة ملغية بالفعل"],
     [/not_authenticated/i, "لازم تسجّل دخول الأول"],
     [/JWT expired|invalid claim/i, "الجلسة انتهت، سجّل دخول تاني"],
@@ -1492,6 +1498,33 @@ export function createSupabaseBackend(config) {
       const { data, error } = await client.storage.from("courses").createSignedUrl(path, 3600);
       if (error) throw mapError(error);
       return data?.signedUrl || null;
+    },
+
+    /* ------------------------------ البث المباشر ------------------------------ */
+    async startLiveSession(classId) {
+      const { data, error } = await client.rpc("start_live_session", { p_class: classId });
+      if (error) throw mapError(error);
+      return data;
+    },
+    async endLiveSession(sessionId) {
+      const { data, error } = await client.rpc("end_live_session", { p_session: sessionId });
+      if (error) throw mapError(error);
+      return data;
+    },
+    async liveSessionStatus(classId) {
+      const { data, error } = await client.rpc("live_session_status", { p_class: classId });
+      if (error) throw mapError(error);
+      return data;
+    },
+    async joinLiveSession(classId, code) {
+      const { data, error } = await client.rpc("join_live_session", { p_class: classId, p_code: code });
+      if (error) throw mapError(error);
+      return data;
+    },
+    async liveSessionAttendance(sessionId) {
+      const { data, error } = await client.rpc("live_session_attendance", { p_session: sessionId });
+      if (error) throw mapError(error);
+      return data || [];
     },
 
     async markLessonProgress(lessonId, seconds, completed) {
