@@ -31,6 +31,30 @@
         </div>
 
         <div class="grid grid--2">
+          <!-- نسبة المنصة (للمدير بس) -->
+          <section class="card" id="platformSettingsCard" hidden>
+            <div class="card__head">
+              <div>
+                <h2>نسبة المنصة</h2>
+                <p class="muted small">العمولة اللي المنصة بتاخدها من اشتراكات الطلاب</p>
+              </div>
+            </div>
+            <form id="pctForm">
+              <div class="field">
+                <label for="platformPct">النسبة (%)</label>
+                <input class="input" id="platformPct" type="number" min="0" max="100" step="1" inputmode="numeric" required>
+              </div>
+              <p class="hint">
+                النسبة بتتحفظ على كل دفعة وقت تأكيدها، فتغييرها بيسري على الاشتراكات الجديدة بس
+                ومبيأثرش على الدفعات القديمة.
+              </p>
+              <button class="btn btn--primary btn--block" type="submit" id="pctSave">حفظ النسبة</button>
+            </form>
+            <p class="tiny muted" style="margin:.7rem 0 0">
+              محفظة المنصة اللي الطلاب بيحوّلوا عليها: <strong dir="ltr" id="platformWallet">—</strong>
+            </p>
+          </section>
+
           <!-- التنبيهات -->
           <section class="card">
             <div class="card__head">
