@@ -32,7 +32,146 @@ if (session) {
       ui.qsa(".tab").forEach((t) => t.classList.toggle("is-active", t === tab));
       ui.qs("#tab-users").hidden = tab.dataset.tab !== "users";
       ui.qs("#tab-requests").hidden = tab.dataset.tab !== "requests";
+      ui.qs("#tab-platform").hidden = tab.dataset.tab !== "platform";
+      if (tab.dataset.tab === "platform") loadPlatformBoard();
     });
+  });
+
+  /* ------------------------------ اشتراكات المعلمين ------------------------------ */
+  let platformBoard = { plans: [], payments: [], subscriptions: [], wallet: "" };
+
+  async function loadPlatformBoard() {
+    try {
+      platformBoard = await api.managerPlatformBoard();
+    } catch (err) {
+      ui.qs("#platPayments").innerHTML = `<div class="empty">${ui.icon("chart")}<strong>تعذّر تحميل الطلبات</strong>${ui.esc(err.message || "")}</div>`;
+      return;
+    }
+    renderPlatformBoard();
+  }
+
+  function renderPlatformBoard() {
+    const pending = (platformBoard.payments || []).filter((p) => p.status === "submitted");
+    const badge = ui.qs("#platCount");
+    if (badge) {
+      badge.hidden = !pending.length;
+      badge.textContent = String(pending.length);
+    }
+
+    const plansBox = ui.qs("#platPlans");
+    if (plansBox) {
+      plansBox.innerHTML = `
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>الباقة</th><th>السعر (جنيه)</th><th>المدة (يوم)</th><th>مفعّلة</th><th style="text-align:end">حفظ</th></tr></thead>
+            <tbody>
+              ${(platformBoard.plans || []).map((p) => `
+                <tr data-plan-row="${ui.esc(p.code)}">
+                  <td data-label="الباقة">
+                    <input class="input" data-plan-name="${ui.esc(p.code)}" value="${ui.esc(p.name)}" style="max-width:160px">
+                  </td>
+                  <td data-label="السعر"><input class="input" type="number" min="0" step="1" data-plan-price="${ui.esc(p.code)}" value="${Number(p.price)}" style="max-width:120px"></td>
+                  <td data-label="المدة"><input class="input" type="number" min="1" step="1" data-plan-days="${ui.esc(p.code)}" value="${Number(p.days)}" style="max-width:100px"></td>
+                  <td data-label="مفعّلة"><input type="checkbox" data-plan-active="${ui.esc(p.code)}" ${p.active ? "checked" : ""}></td>
+                  <td data-label="حفظ" style="text-align:end">
+                    <button class="btn btn--primary btn--sm" type="button" data-save-plan="${ui.esc(p.code)}">حفظ</button>
+                  </td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+        <p class="tiny muted" style="margin:.5rem 0 0">محفظة فودافون كاش اللي بتظهر للمعلم: <strong dir="ltr">${ui.esc(platformBoard.wallet || "")}</strong></p>`;
+    }
+
+    const payBox = ui.qs("#platPayments");
+    if (payBox) {
+      const list = platformBoard.payments || [];
+      payBox.innerHTML = list.length
+        ? list.map((p) => `
+          <div class="row row--between" style="border-bottom:1px solid var(--line);padding:.55rem 0;gap:.6rem;align-items:flex-start">
+            <div>
+              <strong class="small">${ui.esc(p.teacherName)}</strong>
+              <div class="tiny muted" dir="ltr">@${ui.esc(p.username)}</div>
+              <div class="tiny muted">باقة ${ui.esc(p.planCode)} · ${Number(p.amount)} جنيه · ${ui.fmtDateTime(p.submittedAt)}</div>
+              ${p.reference ? `<div class="tiny muted" dir="ltr">من: ${ui.esc(p.reference)}</div>` : ""}
+              ${p.note ? `<div class="tiny muted">«${ui.esc(p.note)}»</div>` : ""}
+            </div>
+            <div class="row" style="gap:.4rem;flex-wrap:wrap;justify-content:flex-end">
+              ${p.proofPath ? `<button class="btn btn--ghost btn--sm" type="button" data-plat-proof="${ui.esc(p.proofPath)}">صورة التحويل</button>` : ""}
+              ${p.status === "submitted"
+                ? `<button class="btn btn--ok btn--sm" type="button" data-plat-confirm="${p.id}">تأكيد</button>
+                   <button class="btn btn--danger btn--sm" type="button" data-plat-reject="${p.id}">رفض</button>`
+                : `<span class="badge badge--${p.status === "confirmed" ? "active" : "rejected"}">${p.status === "confirmed" ? "مؤكد" : "مرفوض"}</span>`}
+            </div>
+          </div>`).join("")
+        : `<div class="empty">${ui.icon("chart")}<strong>مفيش طلبات اشتراك</strong>طلبات المعلمين هتظهر هنا.</div>`;
+    }
+
+    const subsBody = ui.qs("#platSubs");
+    if (subsBody) {
+      const list = platformBoard.subscriptions || [];
+      subsBody.innerHTML = list.length
+        ? list.map((s) => `
+          <tr>
+            <td data-label="المعلم"><strong class="small">${ui.esc(s.teacherName)}</strong></td>
+            <td data-label="الباقة"><span class="small">${ui.esc(s.planCode || "—")}</span></td>
+            <td data-label="من"><span class="small muted">${ui.fmtDate(s.startsOn)}</span></td>
+            <td data-label="لحد"><span class="small muted">${s.endsOn ? ui.fmtDate(s.endsOn) : "—"}</span></td>
+            <td data-label="الحالة">${s.canUse
+              ? '<span class="badge badge--active">ساري</span>'
+              : '<span class="badge badge--suspended">منتهي</span>'}</td>
+          </tr>`).join("")
+        : `<tr><td colspan="5"><div class="empty">${ui.icon("users")}<strong>مفيش اشتراكات</strong>لسه مفيش معلم مشترك.</div></td></tr>`;
+    }
+  }
+
+  ui.qs("#platRefresh").addEventListener("click", loadPlatformBoard);
+
+  document.addEventListener("click", async (e) => {
+    const proof = e.target.closest("[data-plat-proof]");
+    if (proof) {
+      try { window.open(await api.paymentProofUrl(proof.dataset.platProof), "_blank", "noopener"); }
+      catch (err) { ui.toast(err.message || "تعذّر فتح الصورة", "err"); }
+      return;
+    }
+
+    const savePlan = e.target.closest("[data-save-plan]");
+    if (savePlan) {
+      const code = savePlan.dataset.savePlan;
+      ui.setBusy(savePlan, true, "…");
+      try {
+        await api.savePlatformPlan({
+          code,
+          name: ui.qs(`[data-plan-name="${code}"]`).value.trim(),
+          price: ui.qs(`[data-plan-price="${code}"]`).value,
+          days: ui.qs(`[data-plan-days="${code}"]`).value,
+          active: ui.qs(`[data-plan-active="${code}"]`).checked
+        });
+        await loadPlatformBoard();
+        ui.toast("اتحفظت الباقة", "ok", 2500);
+      } catch (err) {
+        ui.toast(err.message || "تعذّر الحفظ", "err");
+        ui.setBusy(savePlan, false);
+      }
+      return;
+    }
+
+    const confirmBtn = e.target.closest("[data-plat-confirm]");
+    const rejectBtn = e.target.closest("[data-plat-reject]");
+    if (confirmBtn || rejectBtn) {
+      const btn = confirmBtn || rejectBtn;
+      const id = confirmBtn ? confirmBtn.dataset.platConfirm : rejectBtn.dataset.platReject;
+      if (confirmBtn && !confirm("متأكد إن التحويل وصل؟ الاشتراك هيتفعّل على طول.")) return;
+      ui.setBusy(btn, true, "…");
+      try {
+        await api.confirmPlatformPayment(id, !!confirmBtn, "");
+        await loadPlatformBoard();
+        ui.toast(confirmBtn ? "تم تأكيد الاشتراك" : "تم رفض الطلب", "ok", 4000);
+      } catch (err) {
+        ui.toast(err.message || "تعذّر تحديث الطلب", "err");
+        ui.setBusy(btn, false);
+      }
+    }
   });
   if (location.hash === "#requests") ui.qs('.tab[data-tab="requests"]')?.click();
 
@@ -282,6 +421,9 @@ if (session) {
     console.error(err);
     ui.toast("تعذّر تحميل البيانات", "err");
   }
+
+  /* عدّاد طلبات اشتراك المعلمين في التاب */
+  loadPlatformBoard().catch((err) => console.warn(err));
 
   window.addEventListener("beforeunload", () => {
     try { unsubUsers?.(); unsubRequests?.(); } catch (e) { /* تجاهل */ }

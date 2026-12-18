@@ -14,6 +14,17 @@ if (session) {
   ui.renderShell({ active: "teacher", profile: me, title: "لوحة المعلم", subtitle: "فصولك وطلابك" });
   ui.hydrateIcons();
 
+  /* حالة اشتراك المعلم في المنصة (المرحلة 5) */
+  let plat = null;
+  let platformLocked = false;
+  let buyPlan = null;
+  try {
+    plat = await api.myPlatformSubscription();
+    platformLocked = me.role === "teacher" && plat && plat.canUseTools === false;
+  } catch (err) {
+    console.warn("platform state:", err);
+  }
+
   const CLASS_KEY = "manhag_current_class";
   const $ = (s) => ui.qs(s);
 
@@ -51,11 +62,12 @@ if (session) {
 
   function showTab(name) {
     ui.qsa(".tab").forEach((t) => t.classList.toggle("is-active", t.dataset.tab === name));
-    ["classes", "students", "joins", "subs", "curriculum", "exams", "sessions", "notifications", "chat"].forEach((k) => {
+    ["classes", "students", "joins", "subs", "platform", "curriculum", "exams", "sessions", "notifications", "chat"].forEach((k) => {
       const sec = ui.qs(`#tab-${k}`);
       if (sec) sec.hidden = k !== name;
     });
-    ui.qs("#classBar").hidden = !currentId || name === "classes" || name === "joins" || name === "subs";
+    ui.qs("#classBar").hidden = !currentId || name === "classes" || name === "joins" || name === "subs" || name === "platform";
+    if (name === "platform") renderPlatformCard(ui.qs("#platformCard"), false);
     if (name === "chat") loadChat();
     if (name === "joins") loadJoinRequests();
     if (name === "subs") loadSubs();
@@ -209,6 +221,75 @@ if (session) {
     if (dm) dm.innerHTML = opts || `<option value="">مفيش طلاب</option>`;
     const nt = ui.qs("#notifyTarget");
     if (nt) nt.innerHTML = `<option value="">كل طلاب الفصل</option>` + opts;
+  }
+
+  /* ------------------------------ اشتراك المنصة ------------------------------ */
+  async function loadPlatform() {
+    try {
+      plat = await api.myPlatformSubscription();
+    } catch (err) {
+      console.warn(err);
+      return;
+    }
+    renderPlatformCard(ui.qs("#platformCard"), false);
+    if (platformLocked) renderPlatformCard(ui.qs("#platformLock"), true);
+  }
+
+  function renderPlatformCard(box, lock) {
+    if (!box) return;
+    if (!plat) {
+      box.innerHTML = '<div class="card"><div class="empty"><strong>تعذّر تحميل حالة الاشتراك</strong></div></div>';
+      return;
+    }
+    const plans = plat.plans || [];
+    const status = plat.status || "none";
+    const active = status === "active" && plat.canUseTools !== false;
+    const ends = plat.endsOn ? ui.fmtDate(plat.endsOn) : "";
+    const days = plat.daysLeft;
+
+    const head = lock
+      ? `<h3 style="margin:0 0 .3rem">اشتراكك في المنصة انتهى</h3>
+         <p class="muted small" style="margin:0">أدوات المعلم (الفصول، الدروس، الاختبارات، الحصص) مقفولة لحد ما تجدد الاشتراك.</p>`
+      : `<div class="card__head"><div><h3>اشتراكك في المنصة</h3>
+           <p class="muted small">باقة شهرية أو ربع سنوية أو سنوية — بتفتح أدوات المعلم.</p></div>
+           ${active ? '<span class="badge badge--active">ساري</span>' : '<span class="badge badge--rejected">مقفول</span>'}</div>`;
+
+    const statusLine = active
+      ? `<div class="notice notice--ok"><span data-icon="check"></span><div>
+           اشتراكك ساري${plat.planName ? ` (${ui.esc(plat.planName)})` : ""} لحد <strong>${ends}</strong>${days !== null && days !== undefined ? ` — باقي ${days} يوم` : ""}.
+         </div></div>`
+      : `<div class="notice notice--warn"><span data-icon="lock"></span><div>
+           ${status === "expired" ? "اشتراكك انتهى." : "مفيش اشتراك مفعّل."} اختار باقة وحوّل المبلغ عشان تفتح أدواتك.
+         </div></div>`;
+
+    const soon = plat.expiringSoon
+      ? `<div class="notice notice--warn" style="margin-top:.6rem"><span data-icon="clock"></span><div>
+           اشتراكك هينتهي ${ends} — جدد قبل الميعاد عشان أدواتك متتقفلش.
+         </div></div>` : "";
+
+    const pending = plat.pendingPayment
+      ? `<div class="notice notice--info" style="margin-top:.6rem"><span data-icon="clock"></span><div>
+           إثبات تحويل بمبلغ ${Number(plat.pendingPayment.amount)} جنيه وصل ومستني تأكيد الإدارة.
+         </div></div>` : "";
+
+    const planBtns = plans.map((p) => `
+      <button class="btn ${active ? "btn--ghost" : "btn--primary"} btn--sm" type="button"
+        data-buy-plan="${ui.esc(p.code)}" data-plan-price="${p.price}" data-plan-name="${ui.esc(p.name)}">
+        ${ui.esc(p.name)} — ${Number(p.price)} جنيه / ${p.days} يوم
+      </button>`).join(" ");
+
+    box.innerHTML = `<div class="card">
+      ${head}
+      ${statusLine}${soon}${pending}
+      <div style="margin-top:.8rem">
+        <div class="small muted" style="margin-bottom:.4rem">اختار الباقة:</div>
+        <div class="row" style="gap:.5rem;flex-wrap:wrap">${planBtns || '<span class="small muted">مفيش باقات متاحة — كلّم الإدارة.</span>'}</div>
+      </div>
+      <div class="notice notice--info" style="margin-top:.8rem"><span data-icon="info"></span><div class="small">
+        الدفع على فودافون كاش: <strong dir="ltr">${ui.esc(plat.wallet || "")}</strong> — بعد التحويل ارفع صورة التحويل، والإدارة بتأكد وتفعّل الاشتراك.
+      </div></div>
+    </div>`;
+    ui.hydrateIcons(box);
   }
 
   /* ------------------------------ الاشتراكات والمدفوعات ------------------------------ */
@@ -571,6 +652,44 @@ if (session) {
   });
 
   ui.qsa(".modal").forEach((m) => m.addEventListener("click", (e) => { if (e.target === m) m.hidden = true; }));
+
+  document.addEventListener("click", (e) => {
+    const buy = e.target.closest("[data-buy-plan]");
+    if (!buy) return;
+    buyPlan = buy.dataset.buyPlan;
+    ui.qs("#platMeta").textContent = `باقة ${buy.dataset.planName} — ${Number(buy.dataset.planPrice)} جنيه`;
+    ui.qs("#platAmount").value = Number(buy.dataset.planPrice);
+    ui.qs("#platReference").value = "";
+    ui.qs("#platNote").value = "";
+    ui.qs("#platProof").value = "";
+    ui.showError(ui.qs("#platError"), "");
+    ui.qs("#platModal").hidden = false;
+  });
+
+  ui.qs("#platSubmit").addEventListener("click", async () => {
+    const btn = ui.qs("#platSubmit");
+    const file = ui.qs("#platProof").files?.[0] || null;
+    if (!buyPlan) return;
+    if (!file) return ui.showError(ui.qs("#platError"), "ارفع صورة التحويل");
+    ui.setBusy(btn, true, "بيتبعت…");
+    ui.showError(ui.qs("#platError"), "");
+    try {
+      await api.submitPlatformPayment({
+        planCode: buyPlan,
+        amount: ui.qs("#platAmount").value,
+        reference: ui.qs("#platReference").value.trim(),
+        proofFile: file,
+        note: ui.qs("#platNote").value.trim()
+      });
+      ui.qs("#platModal").hidden = true;
+      await loadPlatform();
+      ui.toast("الإثبات اتبعت — استنى تأكيد الإدارة", "ok", 6000);
+    } catch (err) {
+      ui.showError(ui.qs("#platError"), err.message || "تعذّر إرسال الإثبات");
+    } finally {
+      ui.setBusy(btn, false);
+    }
+  });
   ui.qsa("[data-close]").forEach((b) => b.addEventListener("click", () => { ui.qs(`#${b.dataset.close}`).hidden = true; }));
 
   /* ----- الفصل ----- */
@@ -1205,17 +1324,31 @@ if (session) {
   });
 
   /* ------------------------------ التشغيل ------------------------------ */
-  try {
-    await loadClasses();
-    await loadClassData();
-    await loadJoinRequests();
-    await loadSubs();
-    showTab(classes.length ? "classes" : "classes");
-    chatTimer = setInterval(() => {
-      if (!ui.qs("#tab-chat").hidden) loadChat();
-    }, 15000);
-  } catch (err) {
-    console.error(err);
-    ui.toast(err.message || "تعذّر تحميل بيانات المعلم", "err");
+  if (platformLocked) {
+    /* اشتراك المنصة منتهي: قفل الأدوات مع رسالة تجديد واضحة */
+    ui.qsa(".tabs").forEach((el) => { el.hidden = true; });
+    ["classes", "students", "joins", "subs", "platform", "curriculum", "exams",
+     "sessions", "notifications", "chat"].forEach((k) => {
+      const sec = ui.qs(`#tab-${k}`);
+      if (sec) sec.hidden = true;
+    });
+    ui.qs("#classBar").hidden = true;
+    ui.qs("#newClassBtn").hidden = true;
+    ui.qs("#platformLock").hidden = false;
+    renderPlatformCard(ui.qs("#platformLock"), true);
+  } else {
+    try {
+      await loadClasses();
+      await loadClassData();
+      await loadJoinRequests();
+      await loadSubs();
+      showTab(classes.length ? "classes" : "classes");
+      chatTimer = setInterval(() => {
+        if (!ui.qs("#tab-chat").hidden) loadChat();
+      }, 15000);
+    } catch (err) {
+      console.error(err);
+      ui.toast(err.message || "تعذّر تحميل بيانات المعلم", "err");
+    }
   }
 }
