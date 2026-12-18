@@ -45,6 +45,7 @@
           <button class="tab is-active" type="button" data-tab="classes" role="tab">فصولي</button>
           <button class="tab" type="button" data-tab="students" role="tab">الطلاب <span class="count" id="studentsCount" hidden>0</span></button>
           <button class="tab" type="button" data-tab="joins" role="tab">طلبات الانضمام <span class="count" id="joinsCount" hidden>0</span></button>
+          <button class="tab" type="button" data-tab="subs" role="tab">الاشتراكات <span class="count" id="subsCount" hidden>0</span></button>
           <button class="tab" type="button" data-tab="curriculum" role="tab">المنهج</button>
           <button class="tab" type="button" data-tab="exams" role="tab">الاختبارات</button>
           <button class="tab" type="button" data-tab="sessions" role="tab">جدول الحصص</button>
@@ -95,6 +96,62 @@
               <table class="table">
                 <thead><tr><th>الطالب</th><th>الفصل</th><th>تاريخ الطلب</th><th>الحالة</th></tr></thead>
                 <tbody id="joinAllBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- الاشتراكات والمدفوعات -->
+        <section id="tab-subs" hidden>
+          <div class="grid grid--stats" id="subsStats"></div>
+
+          <div class="card" style="margin-top:1rem">
+            <div class="card__head">
+              <div><h3>إعدادات ملفك وأسعار الاشتراك</h3><p class="muted small">دي اللي الطالب بيشوفها في صفحة ملفك العام.</p></div>
+            </div>
+            <form id="tpForm">
+              <div class="grid grid--2">
+                <div class="field"><label for="tpHeadline">عنوان مختصر</label>
+                  <input class="input" id="tpHeadline" placeholder="مدرس رياضيات للثانوية"></div>
+                <div class="field"><label for="tpSubjects">المواد (مفصولة بفاصلة)</label>
+                  <input class="input" id="tpSubjects" placeholder="رياضيات, فيزياء"></div>
+              </div>
+              <div class="field"><label for="tpAbout">نبذة عنك</label>
+                <textarea class="textarea" id="tpAbout" style="min-height:80px" placeholder="خبرتك وطريقة شرحك…"></textarea></div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.8rem">
+                <div class="field"><label for="tpContentPrice">سعر اشتراك المحتوى (جنيه)</label>
+                  <input class="input" id="tpContentPrice" type="number" min="0" step="1" value="0"></div>
+                <div class="field"><label for="tpContentDays">مدة الاشتراك (يوم)</label>
+                  <input class="input" id="tpContentDays" type="number" min="1" max="365" value="30"></div>
+                <div class="field"><label for="tpSessionPrice">سعر الحصة (جنيه)</label>
+                  <input class="input" id="tpSessionPrice" type="number" min="0" step="1" value="0"></div>
+                <div class="field"><label for="tpExperience">سنين الخبرة</label>
+                  <input class="input" id="tpExperience" type="number" min="0" step="1" placeholder="7"></div>
+              </div>
+              <div class="field"><label for="tpPaymentNote">تعليمات الدفع (فودافون كاش)</label>
+                <input class="input" id="tpPaymentNote" placeholder="حوّل على فودافون كاش 010xxxxxxxx وابعت صورة التحويل"></div>
+              <label class="check"><input type="checkbox" id="tpPublic" checked> <span>إظهار ملفي للطلاب</span></label>
+              <p class="formerror" id="tpError" hidden></p>
+              <button class="btn btn--primary" type="submit" id="tpSaveBtn" style="margin-top:.6rem">حفظ الإعدادات</button>
+            </form>
+          </div>
+
+          <div class="card" style="margin-top:1rem">
+            <div class="card__head"><div><h3>طلبات الاشتراك</h3><p class="muted small">الموافقة بتخلي الطالب يدفع، وبعد تأكيد الدفع الاشتراك يتفعّل والشات يتفتح.</p></div></div>
+            <div id="subRequests"></div>
+          </div>
+
+          <div class="card" style="margin-top:1rem">
+            <div class="card__head"><div><h3>المدفوعات</h3><p class="muted small">راجع التحويل وأكّد الدفعة.</p></div></div>
+            <div id="subPayments"></div>
+          </div>
+
+          <div class="card" style="margin-top:1rem">
+            <div class="card__head"><div><h3>المشتركين</h3></div></div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th>الطالب</th><th>النوع</th><th>من</th><th>لحد</th><th>الحالة</th></tr></thead>
+                <tbody id="subsBody"></tbody>
               </table>
             </div>
           </div>
@@ -202,6 +259,7 @@
               <div class="field">
                 <label for="dmStudent">الطالب</label>
                 <select class="select" id="dmStudent"></select>
+                <p class="tiny muted" id="dmHint" style="margin:.3rem 0 0"></p>
               </div>
               <div id="dmChat" class="stack" style="max-height:320px;overflow-y:auto;margin-bottom:.8rem"></div>
               <form id="dmForm" class="row" style="gap:.5rem">

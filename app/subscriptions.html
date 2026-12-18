@@ -55,6 +55,7 @@
           <button class="tab is-active" type="button" data-tab="plans" role="tab">الخطط <span class="count" id="plansCount">0</span></button>
           <button class="tab" type="button" data-tab="offers" role="tab">العروض <span class="count" id="offersCount">0</span></button>
           <button class="tab" type="button" data-tab="subs" role="tab">الاشتراكات <span class="count" id="subsCount">0</span></button>
+          <button class="tab" type="button" data-tab="payments" role="tab">مدفوعات المعلمين <span class="count" id="payCount">0</span></button>
         </div>
 
         <!-- الخطط -->
@@ -100,6 +101,21 @@
               <table class="table">
                 <thead><tr><th>المستخدم</th><th>الخطة</th><th>المدة</th><th>المدفوع</th><th>الحالة</th><th style="text-align:end">إجراءات</th></tr></thead>
                 <tbody id="subsBody"><tr><td colspan="6"><div class="skeleton" style="width:50%;margin:1rem auto"></div></td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+        <!-- مدفوعات المعلمين -->
+        <section id="tab-payments" hidden>
+          <div class="card card--flush">
+            <div class="row row--between" style="padding:.9rem">
+              <div><h3 style="margin:0">مدفوعات المعلمين</h3><p class="muted small" style="margin:0">كل الدفعات اليدوية (فودافون كاش) — تقدر تأكدها أو ترفضها بدل المعلم.</p></div>
+              <button class="btn btn--ghost btn--sm" type="button" id="refreshPaymentsBtn">تحديث</button>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th>الطالب</th><th>المعلم</th><th>المبلغ</th><th>النوع</th><th>التاريخ</th><th>الحالة</th><th style="text-align:end">إجراءات</th></tr></thead>
+                <tbody id="paymentsBody"><tr><td colspan="7"><div class="skeleton" style="width:50%;margin:1rem auto"></div></td></tr></tbody>
               </table>
             </div>
           </div>

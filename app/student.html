@@ -41,6 +41,7 @@
         <div class="tabs" role="tablist">
           <button class="tab is-active" type="button" data-tab="classes" role="tab">فصولي</button>
           <button class="tab" type="button" data-tab="teachers" role="tab">المعلمين والفصول</button>
+          <button class="tab" type="button" data-tab="subs" role="tab">اشتراكاتي</button>
           <button class="tab" type="button" data-tab="lessons" role="tab">الدروس</button>
           <button class="tab" type="button" data-tab="assignments" role="tab">الواجبات</button>
           <button class="tab" type="button" data-tab="exams" role="tab">الاختبارات</button>
@@ -63,6 +64,16 @@
             </div>
           </div>
           <div id="teachersList" class="stack"></div>
+        </section>
+
+        <!-- اشتراكاتي -->
+        <section id="tab-subs" hidden>
+          <div class="card" style="margin-bottom:1rem">
+            <div class="card__head">
+              <div><h3>اشتراكاتي مع المعلمين</h3><p class="muted small">حالة كل اشتراك، ومتى بينتهي، والدفع اللي مستني تأكيد.</p></div>
+            </div>
+          </div>
+          <div id="subsList" class="stack"></div>
         </section>
 
         <section id="tab-lessons" hidden>

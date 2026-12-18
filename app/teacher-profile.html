@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ملف المعلم — منهاج</title>
+  <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/styles.css">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("edu_theme");
+        if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+        else if (window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="app__main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page">
+        <div id="profileBody">
+          <div class="card"><div class="empty"><strong>بيتم التحميل…</strong></div></div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- رفع إثبات التحويل -->
+  <div class="modal" id="payModal" hidden>
+    <div class="modal__dialog" role="dialog" aria-modal="true" aria-labelledby="payTitle" style="max-width:560px">
+      <h3 id="payTitle">إرسال إثبات التحويل</h3>
+      <p class="muted small" id="payMeta"></p>
+      <div class="field">
+        <label for="payAmount">المبلغ المحوّل (جنيه)</label>
+        <input class="input" id="payAmount" type="number" min="0" step="1" inputmode="decimal">
+      </div>
+      <div class="field">
+        <label for="payReference">رقم المحفظة اللي حوّلت منه (اختياري)</label>
+        <input class="input" id="payReference" dir="ltr" placeholder="01xxxxxxxxx">
+      </div>
+      <div class="field">
+        <label for="payProof">صورة التحويل</label>
+        <input class="input" id="payProof" type="file" accept="image/*">
+      </div>
+      <div class="field">
+        <label for="payNote">ملاحظة (اختياري)</label>
+        <input class="input" id="payNote" placeholder="مثال: حوّلت من فودافون كاش">
+      </div>
+      <p class="formerror" id="payError" hidden></p>
+      <div class="modal__foot">
+        <button class="btn btn--ghost" type="button" data-close="payModal">إلغاء</button>
+        <button class="btn btn--primary" type="button" id="paySubmit">إرسال الإثبات</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts"></div>
+  <script type="module" src="../assets/js/pages/teacher-profile.js"></script>
+</body>
+</html>
