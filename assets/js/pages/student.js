@@ -3,6 +3,7 @@ import { api } from "../backend.js";
 import { ROLES } from "../config.js";
 import { requireSession } from "../guard.js";
 import * as ui from "../ui.js";
+import { teacherCardsHTML, loadTeacherDirectory, requestJoin } from "../teachers-section.js";
 
 ui.initTheme();
 ui.applyAppName();
@@ -81,7 +82,7 @@ if (session) {
     const box = ui.qs("#teachersList");
     box.innerHTML = '<div class="card"><div class="empty"><strong>بيتم التحميل…</strong></div></div>';
     try {
-      teachers = await api.teacherDirectory();
+      teachers = await loadTeacherDirectory();
     } catch (err) {
       box.innerHTML = `<div class="card"><div class="empty">${ui.icon("users")}<strong>تعذّر تحميل قايمة المعلمين</strong>${ui.esc(err.message || "")}</div></div>`;
       return;
@@ -89,58 +90,8 @@ if (session) {
     renderTeachers();
   }
 
-  function classJoinState(c) {
-    if (c.joined) return { key: "active", label: "مشترك بالفعل" };
-    if (c.requestStatus === "pending") return { key: "pending", label: "الطلب بانتظار الموافقة" };
-    if (c.requestStatus === "rejected") return { key: "rejected", label: "الطلب اترفض — اطلب تاني" };
-    return null;
-  }
-
   function renderTeachers() {
-    const box = ui.qs("#teachersList");
-    if (!teachers.length) {
-      box.innerHTML = `<div class="card"><div class="empty">${ui.icon("users")}<strong>مفيش معلمين متاحين دلوقتي</strong>لما معلم يفتح فصله هتلاقيه هنا.</div></div>`;
-      return;
-    }
-    const priceText = (t) => {
-      const parts = [];
-      parts.push(t.contentPrice > 0 ? `المحتوى ${t.contentPrice} جنيه / ${t.contentDays} يوم` : "المحتوى مجاني");
-      parts.push(t.sessionPrice > 0 ? `الحصة ${t.sessionPrice} جنيه` : "الحصة مجانية");
-      return parts.join(" · ");
-    };
-    box.innerHTML = teachers.map((t) => `
-      <div class="card" style="margin-bottom:.8rem">
-        <div class="card__head">
-          <div>
-            <h3 style="margin-bottom:.15rem">${ui.esc(t.teacherName)}</h3>
-            <p class="muted small" style="margin:0">${ui.esc(t.specialization || "معلم")} · ${t.classesCount} فصل · ${t.studentsCount} طالب</p>
-            ${t.headline ? `<p class="small" style="margin:.3rem 0 0">${ui.esc(t.headline)}</p>` : ""}
-            <p class="tiny muted" style="margin:.25rem 0 0">${ui.esc(priceText(t))}</p>
-          </div>
-          <div class="row" style="gap:.4rem;flex-wrap:wrap;justify-content:flex-end">
-            ${t.subStatus === "active" ? '<span class="badge badge--active">اشتراكك ساري</span>' : ""}
-            <button class="btn btn--primary btn--sm" type="button" data-open-teacher="${t.teacherId}">الملف والأسعار</button>
-          </div>
-        </div>
-        ${t.classes.length ? `<div style="margin-top:.6rem">
-          ${t.classes.map((c, i) => {
-            const st = classJoinState(c);
-            return `
-            <div class="row row--between" style="flex-wrap:nowrap;gap:.7rem;padding:.6rem 0;${i < t.classes.length - 1 ? "border-bottom:1px solid var(--line);" : ""}">
-              <div style="min-width:0;display:flex;align-items:baseline;gap:.45rem;flex-wrap:wrap">
-                <strong class="small">${ui.esc(c.name)}</strong>
-                <span class="tiny muted">${ui.esc(c.gradeLevel || "فصل")} · ${c.studentsCount} طالب</span>
-              </div>
-              <div style="flex:0 0 auto;display:flex;align-items:center;gap:.4rem">
-                ${st ? `<span class="badge badge--${st.key}">${st.label}</span>` : ""}
-                ${c.joined || c.requestStatus === "pending"
-                  ? ""
-                  : `<button class="btn btn--ghost btn--sm" type="button" data-join-class="${c.id}">اطلب الانضمام</button>`}
-              </div>
-            </div>`;
-          }).join("")}
-        </div>` : '<p class="small muted" style="margin:.5rem 0 0">مفيش فصول متاحة عند المعلم ده دلوقتي.</p>'}
-      </div>`).join("");
+    ui.qs("#teachersList").innerHTML = teacherCardsHTML(teachers);
   }
 
   /* ----- اشتراكاتي ----- */
@@ -371,7 +322,7 @@ if (session) {
     if (join) {
       ui.setBusy(join, true, "بيتبعت…");
       try {
-        await api.requestClassJoin(join.dataset.joinClass, "");
+        await requestJoin(join.dataset.joinClass);
         await loadTeachers();
         await loadClasses();
         ui.toast("الطلب اتبعت — استنى موافقة المعلم", "ok", 5000);

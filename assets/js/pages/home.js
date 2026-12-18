@@ -3,6 +3,7 @@ import { api, BACKEND_MODE } from "../backend.js";
 import { ROLES } from "../config.js";
 import { requireSession } from "../guard.js";
 import * as ui from "../ui.js";
+import { teacherCardsHTML, loadTeacherDirectory, requestJoin } from "../teachers-section.js";
 
 ui.initTheme();
 ui.applyAppName();
@@ -117,8 +118,8 @@ if (session) {
           ${ui.roleBadge(profile.role)}
         </div>
         <p class="small muted" style="margin:0">
-          المرحلة الأولى من المنصة بتغطي الحسابات والأدوار والملفات والإعدادات والدعم.
-          المحاضرات والواجبات والفصول والدرجات بتيجي في المرحلة الجاية.
+          المنصة بتغطي الحسابات والأدوار، الفصول والدروس والواجبات والاختبارات،
+          اشتراكات المعلمين والدفع، والإشعارات والدعم الفني.
         </p>
       </div>`);
   }
@@ -158,6 +159,27 @@ if (session) {
     { href: "about.html", icon: "info", title: "من نحن", desc: "المنصة وأدوارها" }
   ].filter(Boolean);
 
+  /* قسم المعلمين والفصول (طالب / معلم / مدير) */
+  if (["student", "teacher", "manager"].includes(profile.role)) {
+    let teachers = [];
+    try {
+      teachers = await loadTeacherDirectory();
+    } catch (err) {
+      console.error(err);
+    }
+    parts.push(`
+      <div class="card" style="margin-bottom:.8rem">
+        <div class="card__head">
+          <div>
+            <h3>المعلمين والفصول</h3>
+            <p class="muted small">اختار الفصل اللي عايز تنضم له وابعت طلب — الفصل بيفتح بعد موافقة المعلم.</p>
+          </div>
+          <a class="btn btn--ghost btn--sm" href="student.html">اشتراكاتي في لوحة الطالب</a>
+        </div>
+      </div>
+      <div id="homeTeachers" style="margin-bottom:1.2rem">${teacherCardsHTML(teachers)}</div>`);
+  }
+
   parts.push(`
     <div class="grid grid--links">
       ${links.map((l) => `
@@ -169,4 +191,29 @@ if (session) {
 
   ui.qs("#homeContent").innerHTML = parts.join("");
   ui.hydrateIcons(ui.qs("#homeContent"));
+
+  /* أحداث قسم المعلمين والفصول */
+  const homeTeachers = ui.qs("#homeTeachers");
+  if (homeTeachers) {
+    document.addEventListener("click", async (e) => {
+      const open = e.target.closest("[data-open-teacher]");
+      if (open) {
+        location.href = `teacher-profile.html?id=${encodeURIComponent(open.dataset.openTeacher)}`;
+        return;
+      }
+      const join = e.target.closest("[data-join-class]");
+      if (!join) return;
+      ui.setBusy(join, true, "…");
+      try {
+        await requestJoin(join.dataset.joinClass);
+        const list = await loadTeacherDirectory();
+        homeTeachers.innerHTML = teacherCardsHTML(list);
+        ui.hydrateIcons(homeTeachers);
+        ui.toast("طلب الانضمام اتبعت للمعلم", "ok", 4000);
+      } catch (err) {
+        ui.toast(err.message || "تعذّر إرسال الطلب", "err");
+        ui.setBusy(join, false);
+      }
+    });
+  }
 }
