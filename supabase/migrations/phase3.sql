@@ -1,0 +1,397 @@
+-- ============================================================================
+--  منهاج — المرحلة 3: الطالب، ولي الأمر، أرباح المعلم، الجلسات والإشعارات
+--  ---------------------------------------------------------------------------
+--  الصق الملف كله في Supabase ← SQL Editor ← Run
+--  آمن لو اتشغّل أكتر من مرة. بيعتمد على المرحلتين 1 و2.
+--
+--  الجديد:
+--    assignments / assignment_submissions      الواجبات وتسليمها
+--    exam_attempts + submit_exam()             حل الاختبارات وتصحيح تلقائي في القاعدة
+--    parent_links + دوال الربط                 ربط ولي الأمر بالطالب
+--    platform_settings (أعمدة عمولة)           نسبة المعلم / المنصة
+--    teacher_earnings()                        أرباح المعلم
+--    login_sessions                            سجل الجلسات
+--    notifications (تحديث مقروء)               تعليم الإشعار كمقروء
+-- ============================================================================
+
+-- ---------------------------------------------------------------------------
+-- 1) الواجبات
+-- ---------------------------------------------------------------------------
+create table if not exists public.assignments (
+  id          uuid primary key default gen_random_uuid(),
+  class_id    uuid not null references public.classes (id) on delete cascade,
+  teacher_id  uuid not null references public.profiles (id) on delete cascade,
+  lesson_id   uuid references public.lessons (id) on delete set null,
+  title       text not null,
+  description text,
+  due_at      timestamptz,
+  max_score   numeric(6, 2) not null default 10,
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.assignment_submissions (
+  assignment_id uuid not null references public.assignments (id) on delete cascade,
+  student_id    uuid not null references public.profiles (id) on delete cascade,
+  body          text,
+  file_path     text,
+  file_name     text,
+  submitted_at  timestamptz not null default now(),
+  score         numeric(6, 2),
+  feedback      text,
+  graded_at     timestamptz,
+  status        text not null default 'submitted',
+  primary key (assignment_id, student_id)
+);
+
+create index if not exists assignments_class_idx on public.assignments (class_id, created_at desc);
+create index if not exists submissions_student_idx on public.assignment_submissions (student_id);
+
+alter table public.assignments enable row level security;
+alter table public.assignment_submissions enable row level security;
+
+drop policy if exists assignments_select on public.assignments;
+create policy assignments_select on public.assignments for select to authenticated
+  using (public.is_class_member(class_id) or public.is_manager());
+
+drop policy if exists assignments_write on public.assignments;
+create policy assignments_write on public.assignments for all to authenticated
+  using (public.is_class_teacher(class_id) or public.is_manager())
+  with check (public.is_class_teacher(class_id) or public.is_manager());
+
+drop policy if exists submissions_select on public.assignment_submissions;
+create policy submissions_select on public.assignment_submissions for select to authenticated
+  using (
+    student_id = auth.uid()
+    or public.is_manager()
+    or exists (select 1 from public.assignments a
+               where a.id = assignment_id and public.is_class_teacher(a.class_id))
+    or exists (select 1 from public.parent_links pl
+               where pl.parent_id = auth.uid() and pl.student_id = assignment_submissions.student_id
+                 and pl.status = 'approved')
+  );
+
+-- الطالب يسلّم لنفسه فقط، والمعلم يصحح
+drop policy if exists submissions_insert on public.assignment_submissions;
+create policy submissions_insert on public.assignment_submissions for insert to authenticated
+  with check (
+    student_id = auth.uid()
+    and exists (select 1 from public.assignments a
+                where a.id = assignment_id and public.is_class_member(a.class_id))
+  );
+
+drop policy if exists submissions_update on public.assignment_submissions;
+create policy submissions_update on public.assignment_submissions for update to authenticated
+  using (
+    public.is_manager()
+    or exists (select 1 from public.assignments a
+               where a.id = assignment_id and public.is_class_teacher(a.class_id))
+  )
+  with check (
+    public.is_manager()
+    or exists (select 1 from public.assignments a
+               where a.id = assignment_id and public.is_class_teacher(a.class_id))
+  );
+
+-- ---------------------------------------------------------------------------
+-- 2) حل الاختبارات + تصحيح تلقائي (التصحيح جوه القاعدة، مش في المتصفح)
+-- ---------------------------------------------------------------------------
+create table if not exists public.exam_attempts (
+  exam_id      uuid not null references public.exams (id) on delete cascade,
+  student_id   uuid not null references public.profiles (id) on delete cascade,
+  answers      jsonb not null default '{}'::jsonb,
+  score        numeric(6, 2) not null default 0,
+  total_points numeric(6, 2) not null default 0,
+  submitted_at timestamptz not null default now(),
+  primary key (exam_id, student_id)
+);
+
+alter table public.exam_attempts enable row level security;
+
+drop policy if exists exam_attempts_select on public.exam_attempts;
+create policy exam_attempts_select on public.exam_attempts for select to authenticated
+  using (
+    student_id = auth.uid()
+    or public.is_manager()
+    or exists (select 1 from public.exams e where e.id = exam_id and public.is_class_teacher(e.class_id))
+    or exists (select 1 from public.parent_links pl
+               where pl.parent_id = auth.uid() and pl.student_id = exam_attempts.student_id
+                 and pl.status = 'approved')
+  );
+
+-- التصحيح في القاعدة: بتراجع إجابات الطالب مقابل الأسئلة وبتكتب الدرجة.
+create or replace function public.submit_exam(p_exam_id uuid, p_answers jsonb)
+returns numeric
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_exam    public.exams;
+  v_score   numeric := 0;
+  v_total   numeric := 0;
+  q         record;
+  v_choice  int;
+begin
+  select * into v_exam from public.exams where id = p_exam_id;
+  if v_exam.id is null then
+    raise exception 'exam_not_found';
+  end if;
+  if not public.is_class_member(v_exam.class_id) then
+    raise exception 'not_a_member';
+  end if;
+  if not v_exam.is_published then
+    raise exception 'exam_not_published';
+  end if;
+  if v_exam.opens_at is not null and now() < v_exam.opens_at then
+    raise exception 'exam_not_open';
+  end if;
+  if v_exam.closes_at is not null and now() > v_exam.closes_at then
+    raise exception 'exam_closed';
+  end if;
+  if exists (select 1 from public.exam_attempts a where a.exam_id = p_exam_id and a.student_id = auth.uid()) then
+    raise exception 'already_submitted';
+  end if;
+
+  for q in select * from public.exam_questions where exam_id = p_exam_id loop
+    v_total := v_total + q.points;
+    v_choice := nullif(p_answers ->> q.id::text, '')::int;
+    if v_choice is not null and v_choice = q.correct_index then
+      v_score := v_score + q.points;
+    end if;
+  end loop;
+
+  insert into public.exam_attempts (exam_id, student_id, answers, score, total_points)
+  values (p_exam_id, auth.uid(), coalesce(p_answers, '{}'::jsonb), v_score, v_total)
+  on conflict (exam_id, student_id) do nothing;
+
+  update public.exam_assignments
+     set status = 'submitted', score = v_score, submitted_at = now()
+   where exam_id = p_exam_id and student_id = auth.uid();
+
+  return v_score;
+end;
+$$;
+
+grant execute on function public.submit_exam(uuid, jsonb) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 3) ربط ولي الأمر بالطالب
+-- ---------------------------------------------------------------------------
+create table if not exists public.parent_links (
+  parent_id    uuid not null references public.profiles (id) on delete cascade,
+  student_id   uuid not null references public.profiles (id) on delete cascade,
+  status       text not null default 'pending',
+  requested_at timestamptz not null default now(),
+  approved_at  timestamptz,
+  primary key (parent_id, student_id)
+);
+
+create index if not exists parent_links_student_idx on public.parent_links (student_id);
+
+alter table public.parent_links enable row level security;
+
+drop policy if exists parent_links_select on public.parent_links;
+create policy parent_links_select on public.parent_links for select to authenticated
+  using (parent_id = auth.uid() or student_id = auth.uid() or public.is_manager());
+
+drop policy if exists parent_links_insert on public.parent_links;
+create policy parent_links_insert on public.parent_links for insert to authenticated
+  with check (parent_id = auth.uid() and status = 'pending');
+
+-- الموافقة: الطالب نفسه أو المدير (أو معلم الطالب)
+drop policy if exists parent_links_update on public.parent_links;
+create policy parent_links_update on public.parent_links for update to authenticated
+  using (student_id = auth.uid() or public.is_manager() or public.teaches_student(student_id))
+  with check (student_id = auth.uid() or public.is_manager() or public.teaches_student(student_id));
+
+drop policy if exists parent_links_delete on public.parent_links;
+create policy parent_links_delete on public.parent_links for delete to authenticated
+  using (parent_id = auth.uid() or public.is_manager());
+
+-- ولي الأمر يبعت طلب ربط باسم مستخدم الطالب أو بريده
+create or replace function public.request_parent_link(p_identifier text)
+returns table (student_id uuid, full_name text, status text)
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_student public.profiles;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated';
+  end if;
+  select * into v_student from public.profiles p
+   where (lower(p.email) = lower(trim(p_identifier)) or lower(p.username) = lower(trim(p_identifier)))
+     and p.role = 'student' and p.status = 'active'
+   limit 1;
+  if v_student.id is null then
+    raise exception 'student_not_found';
+  end if;
+
+  insert into public.parent_links (parent_id, student_id, status)
+  values (auth.uid(), v_student.id, 'pending')
+  on conflict (parent_id, student_id) do nothing;
+
+  return query
+    select v_student.id, v_student.full_name, pl.status
+    from public.parent_links pl
+    where pl.parent_id = auth.uid() and pl.student_id = v_student.id;
+end;
+$$;
+
+grant execute on function public.request_parent_link(text) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 4) عمولة المعلم وأرباحه
+-- ---------------------------------------------------------------------------
+alter table public.platform_settings add column if not exists commission_mode text not null default 'none';
+alter table public.platform_settings add column if not exists commission_teacher_pct numeric(5, 2) not null default 0;
+
+do $$ begin
+  alter table public.platform_settings add constraint platform_settings_commission_mode_chk
+    check (commission_mode in ('percent', 'none'));
+exception when duplicate_object then null; end $$;
+
+-- أرباح المعلم: حصة كل طالب مشترك في فصوله من الاشتراكات المدفوعة.
+-- الطالب بيتحسب مرة واحدة للمعلم مهما كان له أكتر من فصل عنده.
+create or replace function public.teacher_earnings()
+returns table (
+  students_count bigint,
+  paying_students bigint,
+  total_paid numeric,
+  teacher_share numeric,
+  platform_share numeric,
+  commission_mode text,
+  teacher_pct numeric
+)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  with my_students as (
+    select distinct m.student_id
+    from public.class_members m
+    join public.classes c on c.id = m.class_id
+    where c.teacher_id = auth.uid()
+  ),
+  subs as (
+    select s.*
+    from public.subscriptions s
+    join my_students ms on ms.student_id = s.user_id
+    where s.status = 'active' and s.ends_on >= current_date
+  ),
+  cfg as (
+    select coalesce(commission_mode, 'none') as mode,
+           coalesce(commission_teacher_pct, 0) as pct
+    from public.platform_settings where id = true
+  )
+  select
+    (select count(*) from my_students)::bigint,
+    (select count(distinct user_id) from subs)::bigint,
+    coalesce((select sum(paid_amount) from subs), 0),
+    case when (select mode from cfg) = 'percent'
+      then coalesce((select sum(paid_amount) from subs), 0) * (select pct from cfg) / 100
+      else 0 end,
+    case when (select mode from cfg) = 'percent'
+      then coalesce((select sum(paid_amount) from subs), 0) - (coalesce((select sum(paid_amount) from subs), 0) * (select pct from cfg) / 100)
+      else coalesce((select sum(paid_amount) from subs), 0) end,
+    (select mode from cfg),
+    (select pct from cfg);
+$$;
+
+grant execute on function public.teacher_earnings() to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 5) سجل الجلسات
+-- ---------------------------------------------------------------------------
+create table if not exists public.login_sessions (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null references public.profiles (id) on delete cascade,
+  device       text,
+  user_agent   text,
+  created_at   timestamptz not null default now(),
+  last_seen_at timestamptz not null default now(),
+  revoked_at   timestamptz
+);
+
+create index if not exists login_sessions_user_idx on public.login_sessions (user_id, last_seen_at desc);
+
+alter table public.login_sessions enable row level security;
+
+drop policy if exists login_sessions_select on public.login_sessions;
+create policy login_sessions_select on public.login_sessions for select to authenticated
+  using (user_id = auth.uid() or public.is_manager());
+
+drop policy if exists login_sessions_insert on public.login_sessions;
+create policy login_sessions_insert on public.login_sessions for insert to authenticated
+  with check (user_id = auth.uid());
+
+drop policy if exists login_sessions_update on public.login_sessions;
+create policy login_sessions_update on public.login_sessions for update to authenticated
+  using (user_id = auth.uid() or public.is_manager())
+  with check (user_id = auth.uid() or public.is_manager());
+
+drop policy if exists login_sessions_delete on public.login_sessions;
+create policy login_sessions_delete on public.login_sessions for delete to authenticated
+  using (user_id = auth.uid() or public.is_manager());
+
+-- ---------------------------------------------------------------------------
+-- 6) الإشعارات: المستهدف يعلّم كمقروء
+-- ---------------------------------------------------------------------------
+drop policy if exists notifications_update_read on public.notifications;
+create policy notifications_update_read on public.notifications for update to authenticated
+  using (recipient_id = auth.uid())
+  with check (recipient_id = auth.uid());
+
+-- ---------------------------------------------------------------------------
+-- 7) الصلاحيات
+-- ---------------------------------------------------------------------------
+grant select, insert, update, delete on public.assignments, public.assignment_submissions,
+  public.exam_attempts, public.parent_links, public.login_sessions to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 8) إضافات صغيرة محتاجها الموقع
+-- ---------------------------------------------------------------------------
+
+-- الطالب يقدر يقرأ اسم معلمه (لعرض «معلم الفصل»)
+drop policy if exists profiles_student_read_teacher on public.profiles;
+create policy profiles_student_read_teacher on public.profiles for select to authenticated
+  using (exists (
+    select 1 from public.classes c
+    join public.class_members m on m.class_id = c.id
+    where c.teacher_id = profiles.id and m.student_id = auth.uid()
+  ));
+
+-- ولي الأمر يقدر يقرأ ملف ابنه المعتمد
+drop policy if exists profiles_parent_read_child on public.profiles;
+create policy profiles_parent_read_child on public.profiles for select to authenticated
+  using (exists (
+    select 1 from public.parent_links pl
+    where pl.parent_id = auth.uid() and pl.student_id = profiles.id and pl.status = 'approved'
+  ));
+
+-- bucket لتسليم الواجبات: <class_id>/<student_uid>/<file>
+insert into storage.buckets (id, name, public)
+values ('submissions', 'submissions', false)
+on conflict (id) do nothing;
+
+drop policy if exists submissions_objects_insert on storage.objects;
+create policy submissions_objects_insert on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'submissions'
+    and public.is_class_member(public.safe_uuid((storage.foldername(name))[1]))
+    and (storage.foldername(name))[2] = auth.uid()::text
+  );
+
+drop policy if exists submissions_objects_read on storage.objects;
+create policy submissions_objects_read on storage.objects for select to authenticated
+  using (
+    bucket_id = 'submissions'
+    and (
+      (storage.foldername(name))[2] = auth.uid()::text
+      or public.is_class_teacher(public.safe_uuid((storage.foldername(name))[1]))
+      or public.is_manager()
+    )
+  );
