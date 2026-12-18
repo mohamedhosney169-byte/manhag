@@ -161,6 +161,11 @@ if (session) {
     });
   }
 
+  document.addEventListener("click", (e) => {
+    const st = e.target.closest("[data-student]");
+    if (st) window.open(`student-profile.html?student=${encodeURIComponent(st.dataset.student)}`, "_blank", "noopener");
+  });
+
   document.addEventListener("click", async (e) => {
     const proof = e.target.closest("[data-comm-proof]");
     if (proof) {
@@ -264,6 +269,9 @@ if (session) {
           <td data-label="تاريخ التسجيل"><span class="small muted">${ui.fmtDate(u.meta?.createdAt)}</span></td>
           <td data-label="إجراءات">
             <div class="actions">
+              ${u.role === "student"
+                ? `<button class="btn btn--ghost btn--sm" type="button" data-student="${u.meta.uid}">الملف</button>`
+                : ""}
               <a class="btn btn--ghost btn--sm" href="subscriptions.html?user=${u.meta.uid}">اشتراك</a>
               ${isMe
                 ? `<span class="small muted">حسابك</span>`

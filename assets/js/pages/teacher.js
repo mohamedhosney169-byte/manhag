@@ -190,7 +190,7 @@ if (session) {
         <td data-label="الطالب">
           <div class="cell-user">
             ${ui.avatarHTML({ profile: { fullName: s.fullName } })}
-            <div><strong>${ui.esc(s.fullName || s.username)}</strong><span dir="ltr">@${ui.esc(s.username)}</span></div>
+            <div><strong>${studentBtn(s.uid, s.fullName || s.username)}</strong><span dir="ltr">@${ui.esc(s.username)}</span></div>
           </div>
         </td>
         <td data-label="البريد"><span class="small" dir="ltr">${ui.esc(s.email)}</span></td>
@@ -211,6 +211,11 @@ if (session) {
     const nt = ui.qs("#notifyTarget");
     if (nt) nt.innerHTML = `<option value="">كل طلاب الفصل</option>` + opts;
   }
+
+  /* ------------------------------ فتح ملف الطالب ------------------------------ */
+  const studentBtn = (id, name) => (id
+    ? `<button class="studentlink" type="button" data-student="${ui.esc(id)}" title="افتح ملف الطالب">${ui.esc(name)}</button>`
+    : ui.esc(name));
 
   /* ------------------------------ مستحقاتي من اشتراكات الطلاب ------------------------------ */
   let commission = null;
@@ -252,7 +257,7 @@ if (session) {
         ${payments.length ? payments.map((p) => `
           <div class="row row--between" style="border-bottom:1px solid var(--line);padding:.55rem 0;gap:.6rem">
             <div>
-              <strong class="small">${ui.esc(p.studentName)}</strong>
+              <strong class="small">${studentBtn(p.studentId, p.studentName)}</strong>
               <div class="tiny muted">${kindText(p.kind)} · ${money(p.amount)} · ${ui.fmtDateTime(p.submittedAt)}</div>
               ${p.status === "confirmed"
                 ? `<div class="tiny muted">نصيبك ${money(p.teacherShare)} · المنصة ${money(p.platformShare)} (${Number(p.platformPct)}%)${p.paidOut ? " · اتحوّل" : ""}</div>`
@@ -340,7 +345,7 @@ if (session) {
         ? list.map((r) => `
           <div class="row row--between" style="border-bottom:1px solid var(--line);padding:.55rem 0;gap:.6rem;align-items:flex-start">
             <div>
-              <strong class="small">${ui.esc(r.studentName)}</strong>
+              <strong class="small">${studentBtn(r.studentId, r.studentName)}</strong>
               <div class="tiny muted" dir="ltr">@${ui.esc(r.username)}</div>
               <div class="tiny muted">اشتراك ${kindText(r.kind)} · ${Number(r.price)} جنيه · ${ui.fmtDate(r.createdAt)}</div>
               ${r.note ? `<div class="tiny muted">«${ui.esc(r.note)}»</div>` : ""}
@@ -363,7 +368,7 @@ if (session) {
         ? list.map((p) => `
           <div class="row row--between" style="border-bottom:1px solid var(--line);padding:.55rem 0;gap:.6rem;align-items:flex-start">
             <div>
-              <strong class="small">${ui.esc(p.studentName)}</strong>
+              <strong class="small">${studentBtn(p.studentId, p.studentName)}</strong>
               <div class="tiny muted">${Number(p.amount)} جنيه · ${kindText(p.kind)} · ${ui.fmtDateTime(p.submittedAt)}</div>
               ${p.reference ? `<div class="tiny muted" dir="ltr">من: ${ui.esc(p.reference)}</div>` : ""}
               ${p.note ? `<div class="tiny muted">«${ui.esc(p.note)}»</div>` : ""}
@@ -384,7 +389,7 @@ if (session) {
       subsBody.innerHTML = list.length
         ? list.map((s) => `
           <tr>
-            <td data-label="الطالب"><strong class="small">${ui.esc(s.studentName)}</strong></td>
+            <td data-label="الطالب"><strong class="small">${studentBtn(s.studentId, s.studentName)}</strong></td>
             <td data-label="النوع"><span class="small">${kindText(s.kind)}</span></td>
             <td data-label="من"><span class="small muted">${ui.fmtDate(s.startsOn)}</span></td>
             <td data-label="لحد"><span class="small muted">${s.endsOn ? ui.fmtDate(s.endsOn) : "مفتوح"}</span></td>
@@ -430,7 +435,7 @@ if (session) {
             <div class="cell-user">
               ${ui.avatarHTML({ profile: { fullName: r.studentName } })}
               <div>
-                <strong class="small">${ui.esc(r.studentName)}</strong>
+                <strong class="small">${studentBtn(r.studentId, r.studentName)}</strong>
                 <span dir="ltr">@${ui.esc(r.username)}</span>
                 <div class="tiny muted">${ui.esc(r.className)} · ${ui.fmtDate(r.createdAt)}</div>
                 ${r.message ? `<div class="tiny muted">«${ui.esc(r.message)}»</div>` : ""}
@@ -450,7 +455,7 @@ if (session) {
         ? joinRequests.map((r) => `
           <tr>
             <td data-label="الطالب">
-              <div><strong class="small">${ui.esc(r.studentName)}</strong>
+              <div><strong class="small">${studentBtn(r.studentId, r.studentName)}</strong>
               <div class="tiny muted" dir="ltr">@${ui.esc(r.username)} · ${ui.esc(r.email)}</div></div>
             </td>
             <td data-label="الفصل"><span class="small">${ui.esc(r.className)}</span></td>
@@ -666,6 +671,13 @@ if (session) {
   });
 
   /* ----- أحداث الأزرار المتكررة ----- */
+  document.addEventListener("click", (e) => {
+    const st = e.target.closest("[data-student]");
+    if (st) {
+      window.open(`student-profile.html?student=${encodeURIComponent(st.dataset.student)}`, "_blank", "noopener");
+    }
+  });
+
   document.addEventListener("click", async (e) => {
     const t = e.target;
     const copy = t.closest("[data-copy]");
