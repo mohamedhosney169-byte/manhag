@@ -1,0 +1,306 @@
+/* ==========================================================================
+   ui.js — أدوات مشتركة لكل الصفحات (أيقونات، تنبيهات، شريط جانبي، شارات)
+   مفيش أي كود خاص بقاعدة بيانات هنا، فتقدر تعدّل الشكل براحتك.
+   ========================================================================== */
+
+import { APP, ROLES } from "./config.js";
+
+/* ------------------------------ اختيار عناصر ------------------------------ */
+export const qs = (sel, root = document) => root.querySelector(sel);
+export const qsa = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+/* ------------------------------ حماية النصوص ------------------------------ */
+export function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (c) => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+  ));
+}
+
+/* ------------------------------ أيقونات ------------------------------ */
+const ICONS = {
+  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/>',
+  shield: '<path d="M12 3l7 3v6c0 4.2-2.9 7.7-7 9-4.1-1.3-7-4.8-7-9V6l7-3Z"/><path d="m9 12 2 2 4-4"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-3.9 3.6-7 8-7s8 3.1 8 7"/>',
+  users: '<circle cx="9" cy="8" r="3.4"/><path d="M2.5 20c0-3.3 2.9-6 6.5-6s6.5 2.7 6.5 6"/><path d="M16 5.2A3.4 3.4 0 0 1 16 12"/><path d="M17.5 14.4c2.4.7 4 2.7 4 5.1"/>',
+  settings: '<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2 2 2 0 1 1-4 0 1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 4.6 15a2 2 0 1 1 0-4 1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 11.5 4a2 2 0 1 1 4 0 1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 22 11a2 2 0 1 1 0 4Z"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.7.3-1.1 1-1.1 1.7v.4"/><circle cx="12" cy="17" r=".6" fill="currentColor"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r=".7" fill="currentColor"/>',
+  logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 16l-4-4 4-4"/><path d="M6 12h9"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>',
+  moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/>',
+  check: '<path d="m4 12.5 5 5L20 6.5"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/>',
+  book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5Z"/><path d="M19 18v3H6.5"/>',
+  cap: '<path d="m3 9 9-4 9 4-9 4-9-4Z"/><path d="M7 11v4.5c0 1.4 2.2 2.5 5 2.5s5-1.1 5-2.5V11"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/>',
+  phone: '<path d="M6.5 3h3l1.5 4-2 1.5a12 12 0 0 0 5.5 5.5L16 12l4 1.5v3a2.5 2.5 0 0 1-2.7 2.5A16.5 16.5 0 0 1 3.5 5.7 2.5 2.5 0 0 1 6 3Z"/>',
+  lock: '<rect x="4" y="10" width="16" height="10" rx="2.5"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/>',
+  bell: '<path d="M18 8a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6Z"/><path d="M10.5 20a2 2 0 0 0 3 0"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  trash: '<path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/>',
+  edit: '<path d="M4 20h4L20 8l-4-4L4 16Z"/>',
+  arrow: '<path d="M14 6l-6 6 6 6"/>'
+};
+
+export function icon(name, cls = "") {
+  const body = ICONS[name] || ICONS.info;
+  return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+    aria-hidden="true">${body}</svg>`;
+}
+
+/* يحوّل أي عنصر فيه data-icon="اسم الأيقونة" لأيقونة SVG */
+export function hydrateIcons(root = document) {
+  qsa("[data-icon]", root).forEach((el) => {
+    el.innerHTML = icon(el.dataset.icon);
+  });
+}
+
+/* ------------------------------ التواريخ ------------------------------ */
+const dateFmt = new Intl.DateTimeFormat("ar-EG", { day: "numeric", month: "long", year: "numeric" });
+const timeFmt = new Intl.DateTimeFormat("ar-EG", { hour: "numeric", minute: "2-digit" });
+
+export function fmtDate(ts) {
+  if (!ts) return "—";
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "—";
+  return dateFmt.format(d);
+}
+export function fmtDateTime(ts) {
+  if (!ts) return "—";
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "—";
+  return `${dateFmt.format(d)} — ${timeFmt.format(d)}`;
+}
+
+/* ------------------------------ الشارات ------------------------------ */
+export function roleBadge(role) {
+  if (!role || !ROLES[role]) return `<span class="badge">بدون دور</span>`;
+  return `<span class="badge badge--${role}">${esc(ROLES[role].label)}</span>`;
+}
+
+const STATUS_LABEL = {
+  pending: "بانتظار الموافقة",
+  active: "نشط",
+  suspended: "موقوف",
+  rejected: "مرفوض"
+};
+
+export function statusLabel(status) { return STATUS_LABEL[status] || "غير معروف"; }
+
+export function statusBadge(status) {
+  const key = STATUS_LABEL[status] ? status : "pending";
+  return `<span class="badge badge--${key}">${esc(statusLabel(status))}</span>`;
+}
+
+/* ------------------------------ التنبيهات (توست) ------------------------------ */
+function toastHost() {
+  let host = qs("#toasts");
+  if (!host) {
+    host = document.createElement("div");
+    host.id = "toasts";
+    host.className = "toasts";
+    document.body.appendChild(host);
+  }
+  return host;
+}
+
+export function toast(message, type = "info", ms = 4200) {
+  const el = document.createElement("div");
+  el.className = `toast${type === "ok" ? " toast--ok" : type === "err" ? " toast--err" : ""}`;
+  el.setAttribute("role", "status");
+  el.textContent = message;
+  toastHost().appendChild(el);
+  setTimeout(() => {
+    el.style.transition = "opacity .2s";
+    el.style.opacity = "0";
+    setTimeout(() => el.remove(), 220);
+  }, ms);
+}
+
+/* ------------------------------ زر مشغول ------------------------------ */
+export function setBusy(btn, busy, busyText = "لحظة…") {
+  if (!btn) return;
+  if (busy) {
+    btn.dataset.label = btn.innerHTML;
+    btn.innerHTML = `<span class="spinner"></span> ${esc(busyText)}`;
+    btn.disabled = true;
+    btn.classList.add("is-busy");
+  } else {
+    if (btn.dataset.label) btn.innerHTML = btn.dataset.label;
+    btn.disabled = false;
+    btn.classList.remove("is-busy");
+  }
+}
+
+export function showError(node, message) {
+  if (!node) return;
+  if (!message) { node.hidden = true; node.textContent = ""; return; }
+  node.hidden = false;
+  node.textContent = message;
+}
+
+/* ------------------------------ الثيم (فاتح/داكن) ------------------------------ */
+const THEME_KEY = "edu_theme";
+
+export function currentTheme() {
+  const saved = localStorage.getItem(THEME_KEY);
+  if (saved === "dark" || saved === "light") return saved;
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+export function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem(THEME_KEY, theme);
+  qsa("[data-theme-icon]").forEach((btn) => { btn.innerHTML = icon(theme === "dark" ? "sun" : "moon"); });
+}
+
+export function initTheme() { applyTheme(currentTheme()); }
+
+export function toggleTheme() {
+  applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+}
+
+/* ------------------------------ الاسم المختصر ------------------------------ */
+export function initials(name) {
+  const clean = String(name || "").trim();
+  if (!clean) return "؟";
+  const parts = clean.split(/\s+/).slice(0, 2);
+  return parts.map((p) => p[0]).join("");
+}
+
+export function avatarHTML(profile, size = "") {
+  const name = profile?.profile?.fullName || profile?.meta?.username || "؟";
+  const photo = profile?.profile?.photoURL;
+  const cls = `avatar${size === "lg" ? " avatar--lg" : ""}`;
+  if (photo) return `<span class="${cls}"><img src="${esc(photo)}" alt=""></span>`;
+  return `<span class="${cls}">${esc(initials(name))}</span>`;
+}
+
+/* ------------------------------ القائمة الجانبية ------------------------------ */
+function navItems(role) {
+  const items = [
+    { key: "home", href: "home.html", label: "الرئيسية", icon: "home" },
+    { key: "manager", href: "manager.html", label: "لوحة المدير", icon: "shield", roles: ["manager"] },
+    { key: "subscriptions", href: "subscriptions.html", label: "الاشتراكات", icon: "chart", roles: ["manager"] },
+    { key: "profile", href: "profile.html", label: "ملفي الشخصي", icon: "user" },
+    { key: "settings", href: "settings.html", label: "الإعدادات", icon: "settings" },
+    { key: "support", href: "support.html", label: "الدعم الفني", icon: "help" },
+    { key: "about", href: "about.html", label: "من نحن", icon: "info" }
+  ];
+  return items.filter((i) => !i.roles || i.roles.includes(role));
+}
+
+/**
+ * يبني القائمة العلوية والجانبية.
+ * @param {{active:string, profile:object, title:string, subtitle?:string}} opts
+ */
+export function renderShell({ active = "", profile, title = "", subtitle = "" }) {
+  const role = profile?.role || null;
+  const name = profile?.profile?.fullName || profile?.meta?.username || "مستخدم";
+  const roleText = role && ROLES[role] ? ROLES[role].label : "بانتظار الموافقة";
+
+  const sidebar = qs("#sidebar");
+  if (sidebar) {
+    sidebar.innerHTML = `
+      <div class="sidebar__brand">
+        <div class="sidebar__logo">${esc((APP.shortName || APP.name || "من").slice(0, 2))}</div>
+        <div>
+          <div class="sidebar__name">${esc(APP.name)}</div>
+          <div class="sidebar__role">${esc(roleText)}</div>
+        </div>
+      </div>
+      <nav class="nav" aria-label="التنقل الرئيسي">
+        <div class="nav__label">القائمة</div>
+        ${navItems(role).map((i) => `
+          <a href="${i.href}" class="${i.key === active ? "is-active" : ""}" ${i.key === active ? 'aria-current="page"' : ""}>
+            ${icon(i.icon)}<span>${esc(i.label)}</span>
+          </a>`).join("")}
+      </nav>
+      <div class="sidebar__foot">
+        <div class="sidebar__user">
+          ${avatarHTML(profile)}
+          <div class="sidebar__user-info">
+            <div class="sidebar__user-name">${esc(name)}</div>
+            <div class="sidebar__user-role">@${esc(profile?.meta?.username || "—")}</div>
+          </div>
+        </div>
+        <button class="btn btn--ghost btn--sm btn--block" id="logoutBtn" type="button" style="margin-top:.5rem">
+          ${icon("logout")} خروج
+        </button>
+      </div>`;
+  }
+
+  const topbar = qs("#topbar");
+  if (topbar) {
+    topbar.innerHTML = `
+      <button class="iconbtn hamburger" id="menuBtn" type="button" aria-label="القائمة">${icon("menu")}</button>
+      <div>
+        <div class="topbar__title">${esc(title)}</div>
+        ${subtitle ? `<div class="topbar__sub">${esc(subtitle)}</div>` : ""}
+      </div>
+      <div class="topbar__spacer"></div>
+      <button class="iconbtn" type="button" data-theme-icon id="themeBtn" aria-label="تبديل الوضع الليلي"></button>`;
+  }
+
+  // فتح/غلق القائمة على الموبايل
+  const overlay = document.createElement("div");
+  overlay.className = "overlay";
+  overlay.id = "overlay";
+  overlay.hidden = true;
+  document.body.appendChild(overlay);
+
+  const openMenu = () => {
+    sidebar?.classList.add("is-open");
+    overlay.hidden = false;
+  };
+  const closeMenu = () => {
+    sidebar?.classList.remove("is-open");
+    overlay.hidden = true;
+  };
+  qs("#menuBtn")?.addEventListener("click", openMenu);
+  overlay.addEventListener("click", closeMenu);
+  sidebar?.addEventListener("click", (e) => { if (e.target.closest("a")) closeMenu(); });
+
+  qs("#themeBtn")?.addEventListener("click", toggleTheme);
+  applyTheme(currentTheme());
+}
+
+/* ------------------------------ شاشات الحالة ------------------------------ */
+/**
+ * يستبدل محتوى الصفحة بشاشة توضيحية (بانتظار الموافقة / موقوف / بدون صلاحية).
+ */
+export function stateScreen({ iconName = "info", tone = "info", title, message, actions = "" }) {
+  const page = qs("main.page") || qs("#page") || document.body;
+  page.innerHTML = `
+    <div class="card center" style="max-width:620px;margin:2rem auto;text-align:center;padding:2.4rem 1.4rem">
+      <div class="stat__icon" style="margin:0 auto 1rem;width:56px;height:56px;border-radius:16px">${icon(iconName)}</div>
+      <h1 style="font-size:1.3rem">${esc(title)}</h1>
+      <p class="muted" style="max-width:44ch;margin:0 auto 1.2rem">${message}</p>
+      <div class="row" style="justify-content:center">${actions}</div>
+    </div>`;
+}
+
+/* ------------------------------ ربط أزرار إظهار كلمة المرور ------------------------------ */
+export function wirePasswordToggles(root = document) {
+  qsa("[data-toggle-password]", root).forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const input = btn.closest(".input-group")?.querySelector("input");
+      if (!input) return;
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      btn.textContent = show ? "إخفاء" : "إظهار";
+    });
+  });
+}
+
+/* ------------------------------ تعبئة اسم المنصة ------------------------------ */
+export function applyAppName() {
+  qsa("[data-app-name]").forEach((el) => { el.textContent = APP.name; });
+  qsa("[data-app-short]").forEach((el) => { el.textContent = APP.shortName; });
+  qsa("[data-year]").forEach((el) => { el.textContent = APP.year; });
+}
