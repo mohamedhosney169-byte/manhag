@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>إنشاء حساب — منهاج</title>
+  <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/styles.css">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("edu_theme");
+        if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+        else if (window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <main class="auth">
+    <section class="auth__brand">
+      <div class="auth__logo">
+        <div class="auth__logo-mark">من</div>
+        <div>
+          <div class="auth__logo-name" data-app-name>منهاج</div>
+          <div class="tiny" style="color:#9dc0cf">حساب واحد لكل رحلة تعليمية</div>
+        </div>
+      </div>
+
+      <div>
+        <h1>ابدأ بحسابك<br>والباقي بسيط</h1>
+        <p class="lead">
+          سجّل بياناتك واختار دورك، والمدير بيراجع الطلب ويوافق عليه.
+          كده مفيش حد بياخد صلاحية من غير موافقة.
+        </p>
+        <ul class="auth__features">
+          <li><span data-icon="check"></span><div><strong>الموافقة بتحمي الجميع</strong><br>الأدوار الإدارية مش بتتطلب من التسجيل خالص.</div></li>
+          <li><span data-icon="lock"></span><div><strong>بياناتك عندك</strong><br>تقدر تعدّل ملفك وإعداداتك في أي وقت.</div></li>
+          <li><span data-icon="clock"></span><div><strong>مراجعة سريعة</strong><br>طلبك بيوصل للمدير فورًا.</div></li>
+        </ul>
+      </div>
+
+      <div class="auth__brand-foot">© <span data-year>2026</span> <span data-app-name>منهاج</span></div>
+    </section>
+
+    <section class="auth__panel">
+      <div class="authcard">
+        <div class="authcard__top">
+          <a href="index.html" class="authcard__back"><span data-icon="arrow"></span> رجوع للدخول</a>
+          <button class="iconbtn" type="button" id="themeBtn" aria-label="تبديل الوضع الليلي"><span data-theme-icon></span></button>
+        </div>
+
+        <div id="registerCard">
+          <h2>إنشاء حساب جديد</h2>
+          <p class="authcard__sub">كل الحقول المعلّمة بـ * مطلوبة</p>
+
+          <form id="registerForm" novalidate>
+            <div class="field">
+              <label for="fullName">الاسم الكامل *</label>
+              <input class="input" id="fullName" name="fullName" type="text" autocomplete="name"
+                     placeholder="مثال: أحمد محمد علي" required>
+            </div>
+
+            <div class="field">
+              <label for="username">اسم المستخدم *</label>
+              <input class="input" id="username" name="username" type="text" autocomplete="username"
+                     placeholder="مثال: ahmed.ali" dir="ltr" required>
+              <p class="hint" id="usernameHint">حروف إنجليزية وأرقام ونقطة، من 3 لـ 20 حرف. ده اللي هتدخل بيه.</p>
+            </div>
+
+            <div class="field">
+              <label for="email">البريد الإلكتروني *</label>
+              <input class="input" id="email" name="email" type="email" autocomplete="email"
+                     placeholder="name@example.com" dir="ltr" required>
+              <p class="hint">بنستخدمه لاستعادة كلمة المرور وللتنبيهات.</p>
+            </div>
+
+            <div class="field">
+              <label for="phone">رقم الموبايل</label>
+              <input class="input" id="phone" name="phone" type="tel" inputmode="tel"
+                     autocomplete="tel" placeholder="01xxxxxxxxx" dir="ltr">
+            </div>
+
+            <div class="field">
+              <span class="label">الدور المطلوب *</span>
+              <div class="rolepick">
+                <label><input type="radio" name="requestedRole" value="teacher" checked><div>معلم<span>شرح ومحتوى</span></div></label>
+                <label><input type="radio" name="requestedRole" value="student"><div>طالب<span>تعلّم وواجبات</span></div></label>
+                <label><input type="radio" name="requestedRole" value="parent"><div>ولي أمر<span>متابعة الأبناء</span></div></label>
+              </div>
+              <p class="hint">الدور بيتفعّل بعد موافقة المدير. دور "مدير" مش متاح من التسجيل.</p>
+            </div>
+
+            <div class="field">
+              <label for="password">كلمة المرور *</label>
+              <div class="input-group">
+                <input class="input" id="password" name="password" type="password"
+                       autocomplete="new-password" placeholder="6 حروف على الأقل" required>
+                <button class="eye" type="button" data-toggle-password>إظهار</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="password2">تأكيد كلمة المرور *</label>
+              <div class="input-group">
+                <input class="input" id="password2" name="password2" type="password"
+                       autocomplete="new-password" placeholder="أعد كتابة كلمة المرور" required>
+                <button class="eye" type="button" data-toggle-password>إظهار</button>
+              </div>
+            </div>
+
+            <label class="check" style="margin-bottom:1rem">
+              <input type="checkbox" id="terms" required>
+              <span>أوافق على استخدام بياناتي داخل المنصة لأغراض التعليم والمتابعة.</span>
+            </label>
+
+            <p class="formerror" id="formError" hidden></p>
+
+            <button class="btn btn--primary btn--block" type="submit" id="registerBtn">إنشاء الحساب</button>
+          </form>
+
+          <p class="authcard__foot">عندك حساب بالفعل؟ <a href="index.html">سجّل الدخول</a></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toasts" id="toasts"></div>
+  <script type="module" src="assets/js/pages/register.js"></script>
+</body>
+</html>

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>تسجيل الدخول — منهاج</title>
+  <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+  <meta name="description" content="تسجيل الدخول إلى منهاج: للمعلم والطالب وولي الأمر والإدارة.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/styles.css">
+  <script>
+    /* تثبيت الوضع الليلي قبل الرسم عشان مفيش وميض */
+    (function () {
+      try {
+        var t = localStorage.getItem("edu_theme");
+        if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+        else if (window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <main class="auth">
+    <!-- الناحية اليمنى: هوية المنصة -->
+    <section class="auth__brand">
+      <div class="auth__logo">
+        <div class="auth__logo-mark">من</div>
+        <div>
+          <div class="auth__logo-name" data-app-name>منهاج</div>
+          <div class="tiny" style="color:#9dc0cf">مساحة واحدة للتعليم والمتابعة</div>
+        </div>
+      </div>
+
+      <div>
+        <h1>التعليم بقى منظم<br>في مكان واحد</h1>
+        <p class="lead">
+          دخول واحد بأربع أدوار: الإدارة، المعلم، الطالب، وولي الأمر —
+          وكل دور بيشوف اللي يخصه بس.
+        </p>
+        <ul class="auth__features">
+          <li><span data-icon="shield"></span><div><strong>إدارة بتحكم كامل</strong><br>الموافقة على الحسابات وتحديد الأدوار وإيقاف أي حساب.</div></li>
+          <li><span data-icon="users"></span><div><strong>أربع أدوار منفصلة</strong><br>كل مستخدم بيدخل على اللي يخصه، من غير ما يشوف بيانات غيره.</div></li>
+          <li><span data-icon="phone"></span><div><strong>يشتغل من الموبايل</strong><br>نفس التجربة على الكمبيوتر والتابلت والموبايل.</div></li>
+        </ul>
+      </div>
+
+      <div class="auth__brand-foot">© <span data-year>2026</span> <span data-app-name>منهاج</span> — كل الحقوق محفوظة.</div>
+    </section>
+
+    <!-- الناحية اليسرى: نموذج الدخول -->
+    <section class="auth__panel">
+      <div class="authcard">
+        <div class="authcard__top">
+          <span class="badge badge--teacher">دخول آمن</span>
+          <button class="iconbtn" type="button" id="themeBtn" aria-label="تبديل الوضع الليلي">
+            <span data-theme-icon></span>
+          </button>
+        </div>
+
+        <h2>تسجيل الدخول</h2>
+        <p class="authcard__sub">ادخل باسم المستخدم أو البريد الإلكتروني</p>
+
+        <div class="notice notice--info" id="demoBox" hidden>
+          <span data-icon="info"></span>
+          <div>
+            <strong>وضع تجريبي</strong> — البيانات وهمية ومحفوظة في المتصفح بس.
+            <div class="small" style="margin-top:.25rem">
+              جرّب: <code>manager</code> (مدير) · <code>teacher</code> (معلم) ·
+              <code>student</code> (طالب) · <code>parent</code> (ولي أمر) —
+              كلمة المرور: <code>demo1234</code>
+            </div>
+          </div>
+        </div>
+
+        <form id="loginForm" novalidate>
+          <div class="field">
+            <label for="identifier">اسم المستخدم أو البريد الإلكتروني</label>
+            <input class="input" id="identifier" name="identifier" type="text"
+                   autocomplete="username" placeholder="مثال: ahmed.ali" required>
+          </div>
+
+          <div class="field">
+            <label for="password">كلمة المرور</label>
+            <div class="input-group">
+              <input class="input" id="password" name="password" type="password"
+                     autocomplete="current-password" placeholder="••••••••" required>
+              <button class="eye" type="button" data-toggle-password>إظهار</button>
+            </div>
+          </div>
+
+          <div class="row row--between" style="margin-bottom:1rem">
+            <label class="check"><input type="checkbox" id="remember" checked> تفضلني داخل؟</label>
+            <a href="reset.html" class="small">نسيت كلمة المرور؟</a>
+          </div>
+
+          <p class="formerror" id="formError" hidden></p>
+
+          <button class="btn btn--primary btn--block" type="submit" id="loginBtn">دخول</button>
+        </form>
+
+        <div class="or"><span>أو</span></div>
+
+        <button class="btn btn--google btn--block" type="button" id="googleBtn">
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.6l6.7-6.7C35.6 2.5 30.2 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.8 6.1C12.3 13.3 17.6 9.5 24 9.5Z"/>
+            <path fill="#4285F4" d="M46.1 24.6c0-1.6-.1-2.8-.4-4.1H24v8.4h12.5c-.3 2.1-1.7 5.2-4.8 7.3l7.6 5.9c4.5-4.2 6.8-10.3 6.8-17.5Z"/>
+            <path fill="#FBBC05" d="M10.4 28.7A14.6 14.6 0 0 1 9.6 24c0-1.6.3-3.2.8-4.7l-7.8-6.1A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8l7.8-6.1Z"/>
+            <path fill="#34A853" d="M24 48c6.2 0 11.4-2 15.3-5.6l-7.6-5.9c-2.1 1.5-4.8 2.5-7.7 2.5-6.4 0-11.7-3.8-13.6-9.1l-7.8 6.1C6.5 42.6 14.6 48 24 48Z"/>
+          </svg>
+          المتابعة بحساب جوجل
+        </button>
+
+        <p class="authcard__foot">
+          لسه معندكش حساب؟ <a href="register.html">أنشئ حساب جديد</a>
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <!-- استكمال التسجيل بعد الدخول بجوجل (لأول مرة فقط) -->
+  <div class="modal" id="completeModal" hidden>
+    <div class="modal__dialog" role="dialog" aria-modal="true" aria-labelledby="completeTitle">
+      <h3 id="completeTitle">خطوة أخيرة</h3>
+      <p class="muted small">
+        حساب جوجل اتربط بنجاح. محتاجين بس الاسم والدور المطلوب، والمدير هو اللي هيوافق على الدور.
+      </p>
+      <form id="completeForm">
+        <div class="field">
+          <label for="cFullName">الاسم الكامل</label>
+          <input class="input" id="cFullName" name="cFullName" type="text" autocomplete="name" required>
+        </div>
+        <div class="field">
+          <span class="label">الدور المطلوب</span>
+          <div class="rolepick">
+            <label><input type="radio" name="cRole" value="teacher" checked><div>معلم<span>شرح ومحتوى</span></div></label>
+            <label><input type="radio" name="cRole" value="student"><div>طالب<span>تعلّم وواجبات</span></div></label>
+            <label><input type="radio" name="cRole" value="parent"><div>ولي أمر<span>متابعة الأبناء</span></div></label>
+          </div>
+          <p class="hint">الأدوار الإدارية بيحددها المدير من لوحة التحكم.</p>
+        </div>
+        <div class="field">
+          <label for="cPhone">رقم الموبايل (اختياري)</label>
+          <input class="input" id="cPhone" name="cPhone" type="tel" inputmode="tel" autocomplete="tel">
+        </div>
+        <p class="formerror" id="cError" hidden></p>
+        <div class="modal__foot">
+          <button class="btn btn--primary" type="submit" id="completeBtn">إنشاء الحساب</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts"></div>
+  <script type="module" src="assets/js/pages/login.js"></script>
+</body>
+</html>

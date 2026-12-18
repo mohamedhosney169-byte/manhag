@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>استعادة كلمة المرور — منهاج</title>
+  <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/styles.css">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("edu_theme");
+        if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+        else if (window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <main class="auth">
+    <section class="auth__brand">
+      <div class="auth__logo">
+        <div class="auth__logo-mark">من</div>
+        <div>
+          <div class="auth__logo-name" data-app-name>منهاج</div>
+          <div class="tiny" style="color:#9dc0cf">استعادة الحساب بأمان</div>
+        </div>
+      </div>
+      <div>
+        <h1>نسيت كلمة المرور؟<br>حصل خير</h1>
+        <p class="lead">
+          اكتب البريد الإلكتروني اللي سجّلت بيه، وهيوصلك لينك لإعادة تعيين كلمة المرور.
+        </p>
+      </div>
+      <div class="auth__brand-foot">© <span data-year>2026</span> <span data-app-name>منهاج</span></div>
+    </section>
+
+    <section class="auth__panel">
+      <div class="authcard">
+        <div class="authcard__top">
+          <a href="index.html" class="authcard__back"><span data-icon="arrow"></span> رجوع للدخول</a>
+          <button class="iconbtn" type="button" id="themeBtn" aria-label="تبديل الوضع الليلي"><span data-theme-icon></span></button>
+        </div>
+
+        <div id="resetCard">
+          <h2>استعادة كلمة المرور</h2>
+          <p class="authcard__sub">هنبعتلك لينك على بريدك الإلكتروني</p>
+
+          <form id="resetForm" novalidate>
+            <div class="field">
+              <label for="email">البريد الإلكتروني</label>
+              <input class="input" id="email" name="email" type="email" dir="ltr"
+                     autocomplete="email" placeholder="name@example.com" required>
+            </div>
+            <p class="formerror" id="formError" hidden></p>
+            <button class="btn btn--primary btn--block" type="submit" id="resetBtn">إرسال لينك الاستعادة</button>
+          </form>
+
+          <p class="authcard__foot">
+            فاكرها؟ <a href="index.html">سجّل الدخول</a>
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toasts" id="toasts"></div>
+  <script type="module" src="assets/js/pages/reset.js"></script>
+</body>
+</html>
