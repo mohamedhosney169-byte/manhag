@@ -143,6 +143,9 @@ if (session) {
     profile.role === "manager"
       ? { href: "manager.html", icon: "shield", title: "لوحة المدير", desc: "المستخدمون والطلبات والأدوار" }
       : null,
+    (profile.role === "teacher" || profile.role === "manager")
+      ? { href: "teacher.html", icon: "book", title: "لوحة المعلم", desc: "الفصول والطلاب والمنهج والحصص" }
+      : null,
     { href: "profile.html", icon: "user", title: "ملفي الشخصي", desc: "بياناتك ودورك" },
     { href: "settings.html", icon: "settings", title: "الإعدادات", desc: "التنبيهات والمظهر" },
     { href: "support.html", icon: "help", title: "الدعم الفني", desc: "مشكلة؟ ابعتلنا" },

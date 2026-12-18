@@ -31,6 +31,7 @@ if (session) {
     ui.qs("#emailSlot").textContent = profile.meta.email;
     ui.qs("#createdSlot").textContent = ui.fmtDate(profile.meta.createdAt);
     ui.qs("#pFullName").value = profile.profile.fullName || "";
+    ui.qs("#pSpecialization").value = profile.profile.specialization || "";
     ui.qs("#pPhone").value = profile.profile.phone || "";
     ui.qs("#pPhoto").value = profile.profile.photoURL || "";
     ui.qs("#pBio").value = profile.profile.bio || "";
@@ -49,6 +50,7 @@ if (session) {
     try {
       profile = await api.saveProfile(profile.meta.uid, {
         fullName,
+        specialization: ui.qs("#pSpecialization").value.trim(),
         phone: ui.qs("#pPhone").value.trim(),
         bio: ui.qs("#pBio").value.trim(),
         photoURL: ui.qs("#pPhoto").value.trim()
