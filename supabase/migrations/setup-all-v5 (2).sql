@@ -1,0 +1,5100 @@
+-- ملف واحد بيشغّل كل المراحل مع بعض: المرحلة 2 (أدوات المعلم)، المرحلة 3 (الطالب وولي الأمر والأرباح والجلسات)،
+-- المرحلة 4 (ملف المعلم العام، اشتراكات الطلاب، الدفع اليدوي، والشات المقيّد)،
+-- المرحلة 5 (عمولة المنصة على اشتراكات الطلاب: نسبة + مستحقات كل معلم + صرف + صفحة الرصيد وسجل الحركات
+--  + ملف الطالب الشخصي للمعلم والمدير وولي الأمر + الاشتراك المجاني بمدة محددة + الحصص كمسار مستقل)،
+-- والمرحلة 6 (طلبات سحب رصيد المعلم + متجر الكورسات بنفس نسبة المنصة
+--  + الحصص بمدة يحددها المعلم وإلغاء الحصة والرصيد الدائن).
+-- الترتيب مهم: شغّله من أوله لآخره مرة واحدة في SQL Editor. آمن لو اتشغّل أكتر من مرة.
+-- ============================================================================
+--  منهاج — المرحلة 2: أدوات المعلم
+--  ---------------------------------------------------------------------------
+--  الصق الملف ده كله في Supabase ← SQL Editor ← New query ← Run
+--  آمن لو اتشغّل أكتر من مرة (if not exists / drop policy if exists / create or replace).
+--  بيعتمد على المرحلة 1 (profiles + is_manager). لو المرحلة 1 مش متشغّلة، شغّلها الأول.
+--
+--  الجداول: classes, class_members, units, lessons, materials, exams,
+--           exam_questions, exam_assignments, class_sessions, notifications, messages
+--  + bucket تخزين اسمه materials + سياسات RLS.
+--
+--  الصلاحيات كلها هنا في قاعدة البيانات، مش في صفحات الموقع.
+-- ============================================================================
+
+-- ---------------------------------------------------------------------------
+-- 0) إضافات على المرحلة 1
+-- ---------------------------------------------------------------------------
+set check_function_bodies = off;
+
+alter table public.profiles add column if not exists specialization text;
+
+-- ---------------------------------------------------------------------------
+-- 1) دوال مساعدة
+-- ---------------------------------------------------------------------------
+
+-- تحويل آمن لنص لـ uuid (بيرجّع null بدل ما يرمي خطأ)
+create or replace function public.safe_uuid(p text)
+returns uuid language plpgsql immutable as $$
+begin
+  return p::uuid;
+exception when others then
+  return null;
+end;
+$$;
+
+-- كود دعوة عشوائي
+create or replace function public.gen_invite_code()
+returns text language sql volatile as $$
+  select upper(substr(md5(random()::text || clock_timestamp()::text), 1, 6));
+$$;
+
+-- هل المستخدم الحالي معلم صاحب الفصل ده؟
+create or replace function public.is_class_teacher(p_class uuid)
+returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select exists (
+    select 1 from public.classes c
+    where c.id = p_class and c.teacher_id = auth.uid()
+  );
+$$;
+
+-- هل المستخدم الحالي عضو في الفصل (معلم صاحبه أو طالب مشترك)؟
+create or replace function public.is_class_member(p_class uuid)
+returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select exists (
+    select 1 from public.classes c where c.id = p_class and c.teacher_id = auth.uid()
+  ) or exists (
+    select 1 from public.class_members m where m.class_id = p_class and m.student_id = auth.uid()
+  );
+$$;
+
+-- هل المستخدم الحالي معلم الطالب ده (في أي فصل)؟
+create or replace function public.teaches_student(p_student uuid)
+returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select exists (
+    select 1 from public.class_members m
+    join public.classes c on c.id = m.class_id
+    where m.student_id = p_student and c.teacher_id = auth.uid()
+  );
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 2) الجداول
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.classes (
+  id          uuid primary key default gen_random_uuid(),
+  teacher_id  uuid not null references public.profiles (id) on delete cascade,
+  name        text not null,
+  description text,
+  grade_level text,
+  invite_code text not null unique default public.gen_invite_code(),
+  is_active   boolean not null default true,
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.class_members (
+  class_id   uuid not null references public.classes (id) on delete cascade,
+  student_id uuid not null references public.profiles (id) on delete cascade,
+  joined_at  timestamptz not null default now(),
+  primary key (class_id, student_id)
+);
+
+create table if not exists public.units (
+  id         uuid primary key default gen_random_uuid(),
+  class_id   uuid not null references public.classes (id) on delete cascade,
+  title      text not null,
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.lessons (
+  id           uuid primary key default gen_random_uuid(),
+  class_id     uuid not null references public.classes (id) on delete cascade,
+  unit_id      uuid references public.units (id) on delete cascade,
+  title        text not null,
+  content      text,
+  sort_order   integer not null default 0,
+  is_published boolean not null default true,
+  created_at   timestamptz not null default now()
+);
+
+create table if not exists public.materials (
+  id         uuid primary key default gen_random_uuid(),
+  class_id   uuid not null references public.classes (id) on delete cascade,
+  lesson_id  uuid references public.lessons (id) on delete set null,
+  teacher_id uuid not null references public.profiles (id) on delete cascade,
+  title      text not null,
+  file_path  text not null,
+  file_name  text,
+  mime_type  text,
+  size_bytes bigint,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.exams (
+  id               uuid primary key default gen_random_uuid(),
+  class_id         uuid not null references public.classes (id) on delete cascade,
+  teacher_id       uuid not null references public.profiles (id) on delete cascade,
+  title            text not null,
+  description      text,
+  opens_at         timestamptz,
+  closes_at        timestamptz,
+  duration_minutes integer,
+  is_published     boolean not null default false,
+  created_at       timestamptz not null default now()
+);
+
+create table if not exists public.exam_questions (
+  id            uuid primary key default gen_random_uuid(),
+  exam_id       uuid not null references public.exams (id) on delete cascade,
+  question      text not null,
+  options       jsonb not null default '[]'::jsonb,
+  correct_index integer not null default 0,
+  points        numeric(6, 2) not null default 1,
+  sort_order    integer not null default 0
+);
+
+create table if not exists public.exam_assignments (
+  exam_id      uuid not null references public.exams (id) on delete cascade,
+  student_id   uuid not null references public.profiles (id) on delete cascade,
+  assigned_at  timestamptz not null default now(),
+  status       text not null default 'assigned',
+  score        numeric(6, 2),
+  submitted_at timestamptz,
+  primary key (exam_id, student_id)
+);
+
+create table if not exists public.class_sessions (
+  id          uuid primary key default gen_random_uuid(),
+  class_id    uuid not null references public.classes (id) on delete cascade,
+  teacher_id  uuid not null references public.profiles (id) on delete cascade,
+  title       text not null,
+  starts_at   timestamptz not null,
+  ends_at     timestamptz,
+  location    text,
+  meeting_url text,
+  status      text not null default 'scheduled',
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.notifications (
+  id           uuid primary key default gen_random_uuid(),
+  class_id     uuid references public.classes (id) on delete cascade,
+  recipient_id uuid references public.profiles (id) on delete cascade,
+  sender_id    uuid references public.profiles (id) on delete set null,
+  title        text not null,
+  body         text,
+  kind         text not null default 'general',
+  created_at   timestamptz not null default now(),
+  read_at      timestamptz
+);
+
+create table if not exists public.messages (
+  id           uuid primary key default gen_random_uuid(),
+  class_id     uuid references public.classes (id) on delete cascade,
+  sender_id    uuid not null references public.profiles (id) on delete cascade,
+  recipient_id uuid references public.profiles (id) on delete cascade,
+  body         text not null,
+  created_at   timestamptz not null default now()
+);
+
+create index if not exists classes_teacher_idx on public.classes (teacher_id);
+create index if not exists class_members_student_idx on public.class_members (student_id);
+create index if not exists units_class_idx on public.units (class_id, sort_order);
+create index if not exists lessons_class_idx on public.lessons (class_id, sort_order);
+create index if not exists materials_lesson_idx on public.materials (lesson_id);
+create index if not exists exams_class_idx on public.exams (class_id);
+create index if not exists exam_questions_exam_idx on public.exam_questions (exam_id, sort_order);
+create index if not exists sessions_class_idx on public.class_sessions (class_id, starts_at);
+create index if not exists notifications_recipient_idx on public.notifications (recipient_id, created_at desc);
+create index if not exists messages_class_idx on public.messages (class_id, created_at);
+create index if not exists messages_recipient_idx on public.messages (recipient_id, created_at);
+
+-- ---------------------------------------------------------------------------
+-- 3) الصلاحيات (RLS)
+-- ---------------------------------------------------------------------------
+alter table public.classes          enable row level security;
+alter table public.class_members    enable row level security;
+alter table public.units            enable row level security;
+alter table public.lessons          enable row level security;
+alter table public.materials        enable row level security;
+alter table public.exams            enable row level security;
+alter table public.exam_questions   enable row level security;
+alter table public.exam_assignments enable row level security;
+alter table public.class_sessions   enable row level security;
+alter table public.notifications    enable row level security;
+alter table public.messages         enable row level security;
+
+-- classes
+drop policy if exists classes_select on public.classes;
+create policy classes_select on public.classes for select to authenticated
+  using (teacher_id = auth.uid() or public.is_class_member(id) or public.is_manager());
+
+drop policy if exists classes_insert on public.classes;
+create policy classes_insert on public.classes for insert to authenticated
+  with check (teacher_id = auth.uid() and exists (
+    select 1 from public.profiles p where p.id = auth.uid()
+      and p.role in ('teacher', 'manager') and p.status = 'active'
+  ));
+
+drop policy if exists classes_update on public.classes;
+create policy classes_update on public.classes for update to authenticated
+  using (teacher_id = auth.uid() or public.is_manager())
+  with check (teacher_id = auth.uid() or public.is_manager());
+
+drop policy if exists classes_delete on public.classes;
+create policy classes_delete on public.classes for delete to authenticated
+  using (teacher_id = auth.uid() or public.is_manager());
+
+-- class_members: المعلم يدير، الطالب يشوف اشتراكه
+drop policy if exists class_members_select on public.class_members;
+create policy class_members_select on public.class_members for select to authenticated
+  using (student_id = auth.uid() or public.is_class_teacher(class_id) or public.is_manager());
+
+drop policy if exists class_members_write on public.class_members;
+create policy class_members_write on public.class_members for all to authenticated
+  using (public.is_class_teacher(class_id) or public.is_manager())
+  with check (public.is_class_teacher(class_id) or public.is_manager());
+
+-- units / lessons
+drop policy if exists units_select on public.units;
+create policy units_select on public.units for select to authenticated
+  using (public.is_class_member(class_id) or public.is_manager());
+
+drop policy if exists units_write on public.units;
+create policy units_write on public.units for all to authenticated
+  using (public.is_class_teacher(class_id) or public.is_manager())
+  with check (public.is_class_teacher(class_id) or public.is_manager());
+
+drop policy if exists lessons_select on public.lessons;
+create policy lessons_select on public.lessons for select to authenticated
+  using (
+    public.is_class_teacher(class_id) or public.is_manager()
+    or (public.is_class_member(class_id) and is_published)
+  );
+
+drop policy if exists lessons_write on public.lessons;
+create policy lessons_write on public.lessons for all to authenticated
+  using (public.is_class_teacher(class_id) or public.is_manager())
+  with check (public.is_class_teacher(class_id) or public.is_manager());
+
+-- materials
+drop policy if exists materials_select on public.materials;
+create policy materials_select on public.materials for select to authenticated
+  using (public.is_class_member(class_id) or public.is_manager());
+
+drop policy if exists materials_write on public.materials;
+create policy materials_write on public.materials for all to authenticated
+  using (public.is_class_teacher(class_id) or public.is_manager())
+  with check (public.is_class_teacher(class_id) or public.is_manager());
+
+-- exams: الطالب بيشوف المنشور بس
+drop policy if exists exams_select on public.exams;
+create policy exams_select on public.exams for select to authenticated
+  using (
+    public.is_class_teacher(class_id) or public.is_manager()
+    or (public.is_class_member(class_id) and is_published)
+  );
+
+drop policy if exists exams_write on public.exams;
+create policy exams_write on public.exams for all to authenticated
+  using (public.is_class_teacher(class_id) or public.is_manager())
+  with check (public.is_class_teacher(class_id) or public.is_manager());
+
+-- exam_questions: بيتبعوا صلاحية الاختبار
+drop policy if exists exam_questions_select on public.exam_questions;
+create policy exam_questions_select on public.exam_questions for select to authenticated
+  using (exists (
+    select 1 from public.exams e where e.id = exam_id
+      and (public.is_class_teacher(e.class_id) or public.is_manager()
+           or (public.is_class_member(e.class_id) and e.is_published))
+  ));
+
+drop policy if exists exam_questions_write on public.exam_questions;
+create policy exam_questions_write on public.exam_questions for all to authenticated
+  using (exists (
+    select 1 from public.exams e where e.id = exam_id and public.is_class_teacher(e.class_id)
+  ) or public.is_manager())
+  with check (exists (
+    select 1 from public.exams e where e.id = exam_id and public.is_class_teacher(e.class_id)
+  ) or public.is_manager());
+
+-- exam_assignments
+create table if not exists public.parent_links (
+  parent_id    uuid not null references public.profiles (id) on delete cascade,
+  student_id   uuid not null references public.profiles (id) on delete cascade,
+  status       text not null default 'pending',
+  requested_at timestamptz not null default now(),
+  approved_at  timestamptz,
+  primary key (parent_id, student_id)
+);
+
+drop policy if exists exam_assignments_select on public.exam_assignments;
+create policy exam_assignments_select on public.exam_assignments for select to authenticated
+  using (student_id = auth.uid() or exists (
+    select 1 from public.exams e where e.id = exam_id and public.is_class_teacher(e.class_id)
+  ) or public.is_manager());
+
+drop policy if exists exam_assignments_write on public.exam_assignments;
+create policy exam_assignments_write on public.exam_assignments for all to authenticated
+  using (exists (
+    select 1 from public.exams e where e.id = exam_id and public.is_class_teacher(e.class_id)
+  ) or public.is_manager())
+  with check (exists (
+    select 1 from public.exams e where e.id = exam_id and public.is_class_teacher(e.class_id)
+  ) or public.is_manager());
+
+-- class_sessions
+drop policy if exists sessions_select on public.class_sessions;
+create policy sessions_select on public.class_sessions for select to authenticated
+  using (public.is_class_member(class_id) or public.is_manager());
+
+drop policy if exists sessions_write on public.class_sessions;
+create policy sessions_write on public.class_sessions for all to authenticated
+  using (public.is_class_teacher(class_id) or public.is_manager())
+  with check (public.is_class_teacher(class_id) or public.is_manager());
+
+-- notifications: المستهدف أو كل أعضاء الفصل، والكتابة للمعلم
+drop policy if exists notifications_select on public.notifications;
+create policy notifications_select on public.notifications for select to authenticated
+  using (
+    recipient_id = auth.uid()
+    or (recipient_id is null and class_id is not null and public.is_class_member(class_id))
+    or sender_id = auth.uid()
+    or public.is_manager()
+  );
+
+drop policy if exists notifications_insert on public.notifications;
+create policy notifications_insert on public.notifications for insert to authenticated
+  with check (
+    sender_id = auth.uid()
+    and (public.is_class_teacher(class_id) or public.is_manager())
+  );
+
+drop policy if exists notifications_delete on public.notifications;
+create policy notifications_delete on public.notifications for delete to authenticated
+  using (sender_id = auth.uid() or public.is_manager());
+
+-- messages: دردشة الفصل + الرسائل الفردية
+drop policy if exists messages_select on public.messages;
+create policy messages_select on public.messages for select to authenticated
+  using (
+    sender_id = auth.uid()
+    or recipient_id = auth.uid()
+    or (recipient_id is null and class_id is not null and public.is_class_member(class_id))
+    or public.is_manager()
+  );
+
+drop policy if exists messages_insert on public.messages;
+create policy messages_insert on public.messages for insert to authenticated
+  with check (
+    sender_id = auth.uid()
+    and (
+      (class_id is not null and public.is_class_member(class_id))
+      or (recipient_id is not null and (public.teaches_student(recipient_id) or recipient_id = auth.uid()))
+    )
+  );
+
+drop policy if exists messages_delete on public.messages;
+create policy messages_delete on public.messages for delete to authenticated
+  using (sender_id = auth.uid() or public.is_manager());
+
+-- ---------------------------------------------------------------------------
+-- 4) الصلاحيات على الجداول
+-- ---------------------------------------------------------------------------
+grant select, insert, update, delete on public.classes, public.class_members, public.units,
+  public.lessons, public.materials, public.exams, public.exam_questions,
+  public.exam_assignments, public.class_sessions, public.notifications, public.messages
+  to authenticated;
+
+grant execute on function public.is_class_teacher(uuid) to authenticated;
+grant execute on function public.is_class_member(uuid) to authenticated;
+grant execute on function public.teaches_student(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 5) التخزين: bucket اسمه materials
+--    مسار الملف: <class_id>/<teacher_uid>/<timestamp>-<file_name>
+--    القراءة لأعضاء الفصل بس، والكتابة لمعلم الفصل بس.
+-- ---------------------------------------------------------------------------
+insert into storage.buckets (id, name, public)
+values ('materials', 'materials', false)
+on conflict (id) do nothing;
+
+drop policy if exists materials_objects_read on storage.objects;
+create policy materials_objects_read on storage.objects for select to authenticated
+  using (
+    bucket_id = 'materials'
+    and public.is_class_member(public.safe_uuid((storage.foldername(name))[1]))
+  );
+
+drop policy if exists materials_objects_insert on storage.objects;
+create policy materials_objects_insert on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'materials'
+    and public.is_class_teacher(public.safe_uuid((storage.foldername(name))[1]))
+    and (storage.foldername(name))[2] = auth.uid()::text
+  );
+
+drop policy if exists materials_objects_delete on storage.objects;
+create policy materials_objects_delete on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'materials'
+    and (storage.foldername(name))[2] = auth.uid()::text
+  );
+
+-- ---------------------------------------------------------------------------
+-- 6) التحديث اللحظي للدردشة والإشعارات (اختياري لكن مفيد)
+-- ---------------------------------------------------------------------------
+do $$
+begin
+  begin alter publication supabase_realtime add table public.messages; exception when duplicate_object then null; end;
+  begin alter publication supabase_realtime add table public.notifications; exception when duplicate_object then null; end;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 7) إضافتين محتاجهم شاشة المعلم
+-- ---------------------------------------------------------------------------
+
+-- المعلم يقدر يقرأ ملفات طلابه (عشان تظهر أسماؤهم في قائمة الفصل)
+drop policy if exists profiles_teacher_read_students on public.profiles;
+create policy profiles_teacher_read_students on public.profiles for select to authenticated
+  using (public.teaches_student(id));
+
+-- البحث عن طالب بالإيميل أو اسم المستخدم عشان المعلم يضيفه بالفصل.
+-- بترجّع بيانات محدودة (مش كل الملف)، وبس للمعلم/المدير.
+create or replace function public.find_user_for_class(p_identifier text)
+returns table (id uuid, full_name text, username text, email text, role public.user_role)
+language sql stable security definer set search_path = public, pg_temp as $$
+  select p.id, p.full_name, p.username, p.email, p.role
+  from public.profiles p
+  where (
+      lower(p.email) = lower(trim(p_identifier))
+      or lower(p.username) = lower(trim(p_identifier))
+    )
+    and p.role in ('student', 'parent')
+    and p.status = 'active'
+    and exists (
+      select 1 from public.profiles me
+      where me.id = auth.uid() and me.role in ('teacher', 'manager') and me.status = 'active'
+    )
+  limit 1;
+$$;
+
+grant execute on function public.find_user_for_class(text) to authenticated;
+
+-- ============================================================================
+--  منهاج — المرحلة 3: الطالب، ولي الأمر، أرباح المعلم، الجلسات والإشعارات
+--  ---------------------------------------------------------------------------
+--  الصق الملف كله في Supabase ← SQL Editor ← Run
+--  آمن لو اتشغّل أكتر من مرة. بيعتمد على المرحلتين 1 و2.
+--
+--  الجديد:
+--    assignments / assignment_submissions      الواجبات وتسليمها
+--    exam_attempts + submit_exam()             حل الاختبارات وتصحيح تلقائي في القاعدة
+--    parent_links + دوال الربط                 ربط ولي الأمر بالطالب
+--    platform_settings (أعمدة عمولة)           نسبة المعلم / المنصة
+--    teacher_earnings()                        أرباح المعلم
+--    login_sessions                            سجل الجلسات
+--    notifications (تحديث مقروء)               تعليم الإشعار كمقروء
+-- ============================================================================
+
+-- ---------------------------------------------------------------------------
+-- 1) الواجبات
+-- ---------------------------------------------------------------------------
+create table if not exists public.assignments (
+  id          uuid primary key default gen_random_uuid(),
+  class_id    uuid not null references public.classes (id) on delete cascade,
+  teacher_id  uuid not null references public.profiles (id) on delete cascade,
+  lesson_id   uuid references public.lessons (id) on delete set null,
+  title       text not null,
+  description text,
+  due_at      timestamptz,
+  max_score   numeric(6, 2) not null default 10,
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.assignment_submissions (
+  assignment_id uuid not null references public.assignments (id) on delete cascade,
+  student_id    uuid not null references public.profiles (id) on delete cascade,
+  body          text,
+  file_path     text,
+  file_name     text,
+  submitted_at  timestamptz not null default now(),
+  score         numeric(6, 2),
+  feedback      text,
+  graded_at     timestamptz,
+  status        text not null default 'submitted',
+  primary key (assignment_id, student_id)
+);
+
+create index if not exists assignments_class_idx on public.assignments (class_id, created_at desc);
+create index if not exists submissions_student_idx on public.assignment_submissions (student_id);
+
+alter table public.assignments enable row level security;
+alter table public.assignment_submissions enable row level security;
+
+drop policy if exists assignments_select on public.assignments;
+create policy assignments_select on public.assignments for select to authenticated
+  using (public.is_class_member(class_id) or public.is_manager());
+
+drop policy if exists assignments_write on public.assignments;
+create policy assignments_write on public.assignments for all to authenticated
+  using (public.is_class_teacher(class_id) or public.is_manager())
+  with check (public.is_class_teacher(class_id) or public.is_manager());
+
+drop policy if exists submissions_select on public.assignment_submissions;
+create policy submissions_select on public.assignment_submissions for select to authenticated
+  using (
+    student_id = auth.uid()
+    or public.is_manager()
+    or exists (select 1 from public.assignments a
+               where a.id = assignment_id and public.is_class_teacher(a.class_id))
+    or exists (select 1 from public.parent_links pl
+               where pl.parent_id = auth.uid() and pl.student_id = assignment_submissions.student_id
+                 and pl.status = 'approved')
+  );
+
+-- الطالب يسلّم لنفسه فقط، والمعلم يصحح
+drop policy if exists submissions_insert on public.assignment_submissions;
+create policy submissions_insert on public.assignment_submissions for insert to authenticated
+  with check (
+    student_id = auth.uid()
+    and exists (select 1 from public.assignments a
+                where a.id = assignment_id and public.is_class_member(a.class_id))
+  );
+
+drop policy if exists submissions_update on public.assignment_submissions;
+create policy submissions_update on public.assignment_submissions for update to authenticated
+  using (
+    public.is_manager()
+    or exists (select 1 from public.assignments a
+               where a.id = assignment_id and public.is_class_teacher(a.class_id))
+  )
+  with check (
+    public.is_manager()
+    or exists (select 1 from public.assignments a
+               where a.id = assignment_id and public.is_class_teacher(a.class_id))
+  );
+
+-- ---------------------------------------------------------------------------
+-- 2) حل الاختبارات + تصحيح تلقائي (التصحيح جوه القاعدة، مش في المتصفح)
+-- ---------------------------------------------------------------------------
+create table if not exists public.exam_attempts (
+  exam_id      uuid not null references public.exams (id) on delete cascade,
+  student_id   uuid not null references public.profiles (id) on delete cascade,
+  answers      jsonb not null default '{}'::jsonb,
+  score        numeric(6, 2) not null default 0,
+  total_points numeric(6, 2) not null default 0,
+  submitted_at timestamptz not null default now(),
+  primary key (exam_id, student_id)
+);
+
+alter table public.exam_attempts enable row level security;
+
+drop policy if exists exam_attempts_select on public.exam_attempts;
+create policy exam_attempts_select on public.exam_attempts for select to authenticated
+  using (
+    student_id = auth.uid()
+    or public.is_manager()
+    or exists (select 1 from public.exams e where e.id = exam_id and public.is_class_teacher(e.class_id))
+    or exists (select 1 from public.parent_links pl
+               where pl.parent_id = auth.uid() and pl.student_id = exam_attempts.student_id
+                 and pl.status = 'approved')
+  );
+
+-- التصحيح في القاعدة: بتراجع إجابات الطالب مقابل الأسئلة وبتكتب الدرجة.
+create or replace function public.submit_exam(p_exam_id uuid, p_answers jsonb)
+returns numeric
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_exam    public.exams;
+  v_score   numeric := 0;
+  v_total   numeric := 0;
+  q         record;
+  v_choice  int;
+begin
+  select * into v_exam from public.exams where id = p_exam_id;
+  if v_exam.id is null then
+    raise exception 'exam_not_found';
+  end if;
+  if not public.is_class_member(v_exam.class_id) then
+    raise exception 'not_a_member';
+  end if;
+  if not v_exam.is_published then
+    raise exception 'exam_not_published';
+  end if;
+  if v_exam.opens_at is not null and now() < v_exam.opens_at then
+    raise exception 'exam_not_open';
+  end if;
+  if v_exam.closes_at is not null and now() > v_exam.closes_at then
+    raise exception 'exam_closed';
+  end if;
+  if exists (select 1 from public.exam_attempts a where a.exam_id = p_exam_id and a.student_id = auth.uid()) then
+    raise exception 'already_submitted';
+  end if;
+
+  for q in select * from public.exam_questions where exam_id = p_exam_id loop
+    v_total := v_total + q.points;
+    v_choice := nullif(p_answers ->> q.id::text, '')::int;
+    if v_choice is not null and v_choice = q.correct_index then
+      v_score := v_score + q.points;
+    end if;
+  end loop;
+
+  insert into public.exam_attempts (exam_id, student_id, answers, score, total_points)
+  values (p_exam_id, auth.uid(), coalesce(p_answers, '{}'::jsonb), v_score, v_total)
+  on conflict (exam_id, student_id) do nothing;
+
+  update public.exam_assignments
+     set status = 'submitted', score = v_score, submitted_at = now()
+   where exam_id = p_exam_id and student_id = auth.uid();
+
+  return v_score;
+end;
+$$;
+
+grant execute on function public.submit_exam(uuid, jsonb) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 3) ربط ولي الأمر بالطالب
+-- ---------------------------------------------------------------------------
+
+create index if not exists parent_links_student_idx on public.parent_links (student_id);
+
+alter table public.parent_links enable row level security;
+
+drop policy if exists parent_links_select on public.parent_links;
+create policy parent_links_select on public.parent_links for select to authenticated
+  using (parent_id = auth.uid() or student_id = auth.uid() or public.is_manager());
+
+drop policy if exists parent_links_insert on public.parent_links;
+create policy parent_links_insert on public.parent_links for insert to authenticated
+  with check (parent_id = auth.uid() and status = 'pending');
+
+-- الموافقة: الطالب نفسه أو المدير (أو معلم الطالب)
+drop policy if exists parent_links_update on public.parent_links;
+create policy parent_links_update on public.parent_links for update to authenticated
+  using (student_id = auth.uid() or public.is_manager() or public.teaches_student(student_id))
+  with check (student_id = auth.uid() or public.is_manager() or public.teaches_student(student_id));
+
+drop policy if exists parent_links_delete on public.parent_links;
+create policy parent_links_delete on public.parent_links for delete to authenticated
+  using (parent_id = auth.uid() or public.is_manager());
+
+-- ولي الأمر يبعت طلب ربط باسم مستخدم الطالب أو بريده
+create or replace function public.request_parent_link(p_identifier text)
+returns table (student_id uuid, full_name text, status text)
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_student public.profiles;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated';
+  end if;
+  select * into v_student from public.profiles p
+   where (lower(p.email) = lower(trim(p_identifier)) or lower(p.username) = lower(trim(p_identifier)))
+     and p.role = 'student' and p.status = 'active'
+   limit 1;
+  if v_student.id is null then
+    raise exception 'student_not_found';
+  end if;
+
+  insert into public.parent_links (parent_id, student_id, status)
+  values (auth.uid(), v_student.id, 'pending')
+  on conflict (parent_id, student_id) do nothing;
+
+  return query
+    select v_student.id, v_student.full_name, pl.status
+    from public.parent_links pl
+    where pl.parent_id = auth.uid() and pl.student_id = v_student.id;
+end;
+$$;
+
+grant execute on function public.request_parent_link(text) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 4) عمولة المعلم وأرباحه
+-- ---------------------------------------------------------------------------
+alter table public.platform_settings add column if not exists commission_mode text not null default 'none';
+alter table public.platform_settings add column if not exists commission_teacher_pct numeric(5, 2) not null default 0;
+
+do $$ begin
+  alter table public.platform_settings add constraint platform_settings_commission_mode_chk
+    check (commission_mode in ('percent', 'none'));
+exception when duplicate_object then null; end $$;
+
+-- أرباح المعلم: حصة كل طالب مشترك في فصوله من الاشتراكات المدفوعة.
+-- الطالب بيتحسب مرة واحدة للمعلم مهما كان له أكتر من فصل عنده.
+create or replace function public.teacher_earnings()
+returns table (
+  students_count bigint,
+  paying_students bigint,
+  total_paid numeric,
+  teacher_share numeric,
+  platform_share numeric,
+  commission_mode text,
+  teacher_pct numeric
+)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  with my_students as (
+    select distinct m.student_id
+    from public.class_members m
+    join public.classes c on c.id = m.class_id
+    where c.teacher_id = auth.uid()
+  ),
+  subs as (
+    select s.*
+    from public.subscriptions s
+    join my_students ms on ms.student_id = s.user_id
+    where s.status = 'active' and s.ends_on >= current_date
+  ),
+  cfg as (
+    select coalesce(commission_mode, 'none') as mode,
+           coalesce(commission_teacher_pct, 0) as pct
+    from public.platform_settings where id = true
+  )
+  select
+    (select count(*) from my_students)::bigint,
+    (select count(distinct user_id) from subs)::bigint,
+    coalesce((select sum(paid_amount) from subs), 0),
+    case when (select mode from cfg) = 'percent'
+      then coalesce((select sum(paid_amount) from subs), 0) * (select pct from cfg) / 100
+      else 0 end,
+    case when (select mode from cfg) = 'percent'
+      then coalesce((select sum(paid_amount) from subs), 0) - (coalesce((select sum(paid_amount) from subs), 0) * (select pct from cfg) / 100)
+      else coalesce((select sum(paid_amount) from subs), 0) end,
+    (select mode from cfg),
+    (select pct from cfg);
+$$;
+
+grant execute on function public.teacher_earnings() to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 5) سجل الجلسات
+-- ---------------------------------------------------------------------------
+create table if not exists public.login_sessions (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null references public.profiles (id) on delete cascade,
+  device       text,
+  user_agent   text,
+  created_at   timestamptz not null default now(),
+  last_seen_at timestamptz not null default now(),
+  revoked_at   timestamptz
+);
+
+create index if not exists login_sessions_user_idx on public.login_sessions (user_id, last_seen_at desc);
+
+alter table public.login_sessions enable row level security;
+
+drop policy if exists login_sessions_select on public.login_sessions;
+create policy login_sessions_select on public.login_sessions for select to authenticated
+  using (user_id = auth.uid() or public.is_manager());
+
+drop policy if exists login_sessions_insert on public.login_sessions;
+create policy login_sessions_insert on public.login_sessions for insert to authenticated
+  with check (user_id = auth.uid());
+
+drop policy if exists login_sessions_update on public.login_sessions;
+create policy login_sessions_update on public.login_sessions for update to authenticated
+  using (user_id = auth.uid() or public.is_manager())
+  with check (user_id = auth.uid() or public.is_manager());
+
+drop policy if exists login_sessions_delete on public.login_sessions;
+create policy login_sessions_delete on public.login_sessions for delete to authenticated
+  using (user_id = auth.uid() or public.is_manager());
+
+-- ---------------------------------------------------------------------------
+-- 6) الإشعارات: المستهدف يعلّم كمقروء
+-- ---------------------------------------------------------------------------
+drop policy if exists notifications_update_read on public.notifications;
+create policy notifications_update_read on public.notifications for update to authenticated
+  using (recipient_id = auth.uid())
+  with check (recipient_id = auth.uid());
+
+-- ---------------------------------------------------------------------------
+-- 7) الصلاحيات
+-- ---------------------------------------------------------------------------
+grant select, insert, update, delete on public.assignments, public.assignment_submissions,
+  public.exam_attempts, public.parent_links, public.login_sessions to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 8) إضافات صغيرة محتاجها الموقع
+-- ---------------------------------------------------------------------------
+
+-- الطالب يقدر يقرأ اسم معلمه (لعرض «معلم الفصل»)
+drop policy if exists profiles_student_read_teacher on public.profiles;
+create policy profiles_student_read_teacher on public.profiles for select to authenticated
+  using (exists (
+    select 1 from public.classes c
+    join public.class_members m on m.class_id = c.id
+    where c.teacher_id = profiles.id and m.student_id = auth.uid()
+  ));
+
+-- ولي الأمر يقدر يقرأ ملف ابنه المعتمد
+drop policy if exists profiles_parent_read_child on public.profiles;
+create policy profiles_parent_read_child on public.profiles for select to authenticated
+  using (exists (
+    select 1 from public.parent_links pl
+    where pl.parent_id = auth.uid() and pl.student_id = profiles.id and pl.status = 'approved'
+  ));
+
+-- bucket لتسليم الواجبات: <class_id>/<student_uid>/<file>
+insert into storage.buckets (id, name, public)
+values ('submissions', 'submissions', false)
+on conflict (id) do nothing;
+
+drop policy if exists submissions_objects_insert on storage.objects;
+create policy submissions_objects_insert on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'submissions'
+    and public.is_class_member(public.safe_uuid((storage.foldername(name))[1]))
+    and (storage.foldername(name))[2] = auth.uid()::text
+  );
+
+drop policy if exists submissions_objects_read on storage.objects;
+create policy submissions_objects_read on storage.objects for select to authenticated
+  using (
+    bucket_id = 'submissions'
+    and (
+      (storage.foldername(name))[2] = auth.uid()::text
+      or public.is_class_teacher(public.safe_uuid((storage.foldername(name))[1]))
+      or public.is_manager()
+    )
+  );
+
+
+-- ---------------------------------------------------------------------------
+-- 9) طلبات الانضمام للفصول: الطالب يختار المعلم ويبعت طلب، والمعلم يوافق أو يرفض
+--    ليه جدول جديد (join_requests) ومش عمود status على class_members؟
+--    عشان is_class_member() هي اللي كل سياسات المحتوى بتعتمد عليها (دروس،
+--    واجبات، اختبارات، ملفات). لو خزّنا الطلب المعلّق في class_members كان
+--    الطالب هيشوف محتوى الفصل قبل الموافقة. كده الفصل ما بيفتحش غير بعد
+--    الموافقة، والجداول والسياسات القديمة فضلت زي ما هي.
+--    الإضافة والقرار بيتمّوا من خلال دوال (security definer)، مفيش insert
+--    مباشر من المتصفح على الجدول.
+-- ---------------------------------------------------------------------------
+create table if not exists public.join_requests (
+  id         uuid primary key default gen_random_uuid(),
+  class_id   uuid not null references public.classes (id) on delete cascade,
+  student_id uuid not null references public.profiles (id) on delete cascade,
+  status     text not null default 'pending',
+  message    text,
+  created_at timestamptz not null default now(),
+  decided_at timestamptz,
+  decided_by uuid references public.profiles (id) on delete set null,
+  unique (class_id, student_id)
+);
+
+do $$ begin
+  alter table public.join_requests add constraint join_requests_status_chk
+    check (status in ('pending', 'approved', 'rejected'));
+exception when duplicate_object then null; end $$;
+
+create index if not exists join_requests_class_idx on public.join_requests (class_id, status, created_at desc);
+create index if not exists join_requests_student_idx on public.join_requests (student_id, created_at desc);
+
+alter table public.join_requests enable row level security;
+
+-- الطالب بيشوف طلباته، والمعلم بيشوف طلبات فصوله، والمدير بيشوف الكل
+drop policy if exists join_requests_select on public.join_requests;
+create policy join_requests_select on public.join_requests for select to authenticated
+  using (student_id = auth.uid() or public.is_class_teacher(class_id) or public.is_manager());
+
+-- الطالب يقدر يلغي طلبه
+drop policy if exists join_requests_delete on public.join_requests;
+create policy join_requests_delete on public.join_requests for delete to authenticated
+  using (student_id = auth.uid() or public.is_manager());
+
+grant select, delete on public.join_requests to authenticated;
+
+-- قايمة المعلمين والفصول المتاحة للطالب.
+-- بترجّع بيانات محدودة (اسم المعلم وتخصصه وفصوله) ومش بتفتح جدول classes
+-- لكل المستخدمين، فكود الدعوة ووصف الفصول مش بيتسرّبوا.
+create or replace function public.list_teachers_for_student()
+returns table (
+  teacher_uid    uuid,
+  teacher_name   text,
+  teacher_spec   text,
+  active_classes integer,
+  total_students integer,
+  class_list     jsonb
+)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select
+    p.id,
+    coalesce(nullif(p.full_name, ''), p.username, 'معلم'),
+    coalesce(p.specialization, ''),
+    (select count(*)::int from public.classes c where c.teacher_id = p.id and c.is_active),
+    (select count(distinct m.student_id)::int
+       from public.class_members m
+       join public.classes c on c.id = m.class_id
+      where c.teacher_id = p.id),
+    coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', c.id,
+               'name', c.name,
+               'gradeLevel', coalesce(c.grade_level, ''),
+               'studentsCount', (select count(*)::int from public.class_members m where m.class_id = c.id),
+               'joined', exists (
+                 select 1 from public.class_members m
+                 where m.class_id = c.id and m.student_id = auth.uid()
+               ),
+               'requestStatus', (
+                 select jr.status from public.join_requests jr
+                 where jr.class_id = c.id and jr.student_id = auth.uid()
+               )
+             ) order by c.name)
+      from public.classes c
+      where c.teacher_id = p.id and c.is_active
+    ), '[]'::jsonb)
+  from public.profiles p
+  where p.role = 'teacher' and p.status = 'active'
+  order by 2;
+$$;
+
+grant execute on function public.list_teachers_for_student() to authenticated;
+
+-- الطالب يبعت طلب انضمام لفصل
+create or replace function public.request_class_join(p_class_id uuid, p_message text default null)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid     uuid := auth.uid();
+  v_role    public.user_role;
+  v_name    text;
+  v_teacher uuid;
+  v_class   text;
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select role, coalesce(nullif(full_name, ''), username)
+    into v_role, v_name
+    from public.profiles where id = v_uid;
+
+  if v_role is distinct from 'student' then
+    raise exception 'not_a_student';
+  end if;
+
+  select teacher_id, name into v_teacher, v_class
+    from public.classes
+   where id = p_class_id and is_active;
+
+  if v_teacher is null then
+    raise exception 'class_not_found';
+  end if;
+
+  if exists (
+    select 1 from public.class_members m
+    where m.class_id = p_class_id and m.student_id = v_uid
+  ) then
+    raise exception 'already_member';
+  end if;
+
+  insert into public.join_requests (class_id, student_id, status, message)
+  values (p_class_id, v_uid, 'pending', nullif(btrim(coalesce(p_message, '')), ''))
+  on conflict (class_id, student_id) do update
+     set status     = 'pending',
+         message    = excluded.message,
+         created_at = now(),
+         decided_at = null,
+         decided_by = null;
+
+  insert into public.notifications (class_id, recipient_id, sender_id, title, body, kind)
+  values (p_class_id, v_teacher, v_uid, 'طلب انضمام جديد',
+          coalesce(v_name, 'طالب') || ' طلب الانضمام لفصل ' || coalesce(v_class, ''), 'join_request');
+
+  return 'pending';
+end;
+$$;
+
+grant execute on function public.request_class_join(uuid, text) to authenticated;
+
+-- المعلم يوافق أو يرفض. الموافقة بتضيف الطالب في class_members فورًا.
+create or replace function public.decide_join_request(p_request_id uuid, p_approve boolean default true)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_req     public.join_requests;
+  v_teacher uuid;
+  v_class   text;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select * into v_req from public.join_requests where id = p_request_id;
+  if v_req.id is null then
+    raise exception 'request_not_found';
+  end if;
+
+  select teacher_id, name into v_teacher, v_class
+    from public.classes where id = v_req.class_id;
+
+  if not (v_teacher = auth.uid() or public.is_manager()) then
+    raise exception 'not_your_class';
+  end if;
+
+  if coalesce(p_approve, true) then
+    insert into public.class_members (class_id, student_id)
+    values (v_req.class_id, v_req.student_id)
+    on conflict (class_id, student_id) do nothing;
+
+    update public.join_requests
+       set status = 'approved', decided_at = now(), decided_by = auth.uid()
+     where id = p_request_id;
+
+    insert into public.notifications (class_id, recipient_id, sender_id, title, body, kind)
+    values (v_req.class_id, v_req.student_id, auth.uid(), 'تم قبول طلب الانضمام',
+            'اتقبلت في فصل ' || coalesce(v_class, '') || ' — الفصل بقى في «فصولي».', 'join_request');
+
+    return 'approved';
+  end if;
+
+  update public.join_requests
+     set status = 'rejected', decided_at = now(), decided_by = auth.uid()
+   where id = p_request_id;
+
+  insert into public.notifications (class_id, recipient_id, sender_id, title, body, kind)
+  values (v_req.class_id, v_req.student_id, auth.uid(), 'طلب الانضمام اترفض',
+          'طلبك للانضمام لفصل ' || coalesce(v_class, '') || ' اترفض.', 'join_request');
+
+  return 'rejected';
+end;
+$$;
+
+grant execute on function public.decide_join_request(uuid, boolean) to authenticated;
+
+-- قايمة الطلبات لصاحب الفصل (اسم الطالب وإيميله مش متاحين له قبل كده،
+-- لأن profiles_teacher_read_students بيفتح لطلابه بس)
+create or replace function public.list_join_requests(p_class_id uuid default null)
+returns table (
+  req_id         uuid,
+  req_class_id   uuid,
+  req_class_name text,
+  req_student_id uuid,
+  req_student    text,
+  req_username   text,
+  req_email      text,
+  req_status     text,
+  req_message    text,
+  req_created_at timestamptz,
+  req_decided_at timestamptz
+)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select jr.id, jr.class_id, c.name, jr.student_id,
+         coalesce(nullif(p.full_name, ''), p.username, 'طالب'),
+         p.username, p.email, jr.status, jr.message, jr.created_at, jr.decided_at
+  from public.join_requests jr
+  join public.classes c on c.id = jr.class_id
+  join public.profiles p on p.id = jr.student_id
+  where (c.teacher_id = auth.uid() or public.is_manager())
+    and (p_class_id is null or jr.class_id = p_class_id)
+  order by case when jr.status = 'pending' then 0 else 1 end, jr.created_at desc;
+$$;
+
+grant execute on function public.list_join_requests(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 10) المرحلة 4: ملف المعلم العام، الاشتراكات، الدفع اليدوي (فودافون كاش)،
+--     والشات المقيّد بالاشتراك.
+--
+--  الجداول الجديدة:
+--    teacher_profiles       نبذة المعلم + المواد + أسعار الاشتراك
+--    subscription_requests  طلب الطالب للاشتراك (المعلم يوافق/يرفض)
+--    payments               الدفعات اليدوية + صورة التحويل + التأكيد
+--    teacher_subscriptions  الاشتراك الفعلي (بداية/نهاية/تجديد)
+--  أعمدة جديدة: lessons.is_preview, materials.is_preview (معاينة عامة)
+--
+--  كل الكتابة بتحصل من خلال دوال (security definer) مش insert مباشر،
+--  عشان الحسابات (تفعيل الاشتراك بعد تأكيد الدفع) تتحسب في القاعدة مرة واحدة.
+-- ---------------------------------------------------------------------------
+
+-- الدوال بتتكلم عن جداول بتتعمل في نفس القسم، فبنوقف التحقق من الجسم وقت الإنشاء.
+set check_function_bodies = off;
+
+-- 1) ملف المعلم وأسعاره -----------------------------------------------------
+create table if not exists public.teacher_profiles (
+  teacher_id       uuid primary key references public.profiles (id) on delete cascade,
+  headline         text,
+  about            text,
+  subjects         text,
+  experience_years integer,
+  content_price    numeric(10, 2) not null default 0,
+  content_days     integer not null default 30,
+  session_price    numeric(10, 2) not null default 0,
+  payment_note     text,
+  is_public        boolean not null default true,
+  updated_at       timestamptz not null default now()
+);
+
+-- 2) طلبات الاشتراك ---------------------------------------------------------
+create table if not exists public.subscription_requests (
+  id         uuid primary key default gen_random_uuid(),
+  teacher_id uuid not null references public.profiles (id) on delete cascade,
+  student_id uuid not null references public.profiles (id) on delete cascade,
+  kind       text not null default 'content',
+  price      numeric(10, 2) not null default 0,
+  days       integer not null default 30,
+  status     text not null default 'pending',
+  note       text,
+  created_at timestamptz not null default now(),
+  decided_at timestamptz,
+  decided_by uuid references public.profiles (id) on delete set null,
+  unique (teacher_id, student_id, kind)
+);
+
+-- 3) الدفعات اليدوية --------------------------------------------------------
+create table if not exists public.payments (
+  id            uuid primary key default gen_random_uuid(),
+  request_id    uuid references public.subscription_requests (id) on delete set null,
+  teacher_id    uuid not null references public.profiles (id) on delete cascade,
+  student_id    uuid not null references public.profiles (id) on delete cascade,
+  kind          text not null default 'content',
+  amount        numeric(10, 2) not null default 0,
+  method        text not null default 'vodafone_cash',
+  reference     text,
+  proof_path    text,
+  note          text,
+  status        text not null default 'submitted',
+  period_days   integer not null default 30,
+  submitted_at  timestamptz not null default now(),
+  decided_at    timestamptz,
+  decided_by    uuid references public.profiles (id) on delete set null,
+  decision_note text
+);
+
+-- 4) الاشتراك الفعلي --------------------------------------------------------
+create table if not exists public.teacher_subscriptions (
+  id              uuid primary key default gen_random_uuid(),
+  teacher_id      uuid not null references public.profiles (id) on delete cascade,
+  student_id      uuid not null references public.profiles (id) on delete cascade,
+  kind            text not null default 'content',
+  status          text not null default 'active',
+  price           numeric(10, 2) not null default 0,
+  starts_on       date not null default current_date,
+  ends_on         date,
+  last_payment_id uuid references public.payments (id) on delete set null,
+  renewals        integer not null default 0,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  unique (teacher_id, student_id, kind)
+);
+
+-- 5) المعاينة العامة للدروس والملفات ---------------------------------------
+alter table public.lessons add column if not exists is_preview boolean not null default false;
+alter table public.materials add column if not exists is_preview boolean not null default false;
+
+-- قيود القيم
+do $$ begin
+  alter table public.subscription_requests add constraint subscription_requests_kind_chk
+    check (kind in ('content', 'session'));
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  alter table public.subscription_requests add constraint subscription_requests_status_chk
+    check (status in ('pending', 'approved', 'rejected', 'active', 'cancelled'));
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  alter table public.payments add constraint payments_status_chk
+    check (status in ('submitted', 'confirmed', 'rejected'));
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  alter table public.payments add constraint payments_kind_chk
+    check (kind in ('content', 'session'));
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  alter table public.teacher_subscriptions add constraint teacher_subscriptions_status_chk
+    check (status in ('active', 'expired', 'cancelled'));
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  alter table public.teacher_subscriptions add constraint teacher_subscriptions_kind_chk
+    check (kind in ('content', 'session'));
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  alter table public.teacher_profiles add constraint teacher_profiles_prices_chk
+    check (content_price >= 0 and session_price >= 0 and content_days between 1 and 365);
+exception when duplicate_object then null; end $$;
+
+create index if not exists subscription_requests_teacher_idx on public.subscription_requests (teacher_id, status, created_at desc);
+create index if not exists subscription_requests_student_idx on public.subscription_requests (student_id, created_at desc);
+create index if not exists payments_teacher_idx on public.payments (teacher_id, status, submitted_at desc);
+create index if not exists payments_student_idx on public.payments (student_id, submitted_at desc);
+create index if not exists teacher_subs_teacher_idx on public.teacher_subscriptions (teacher_id, status);
+create index if not exists teacher_subs_student_idx on public.teacher_subscriptions (student_id, status);
+
+-- 6) الصلاحيات (RLS) -------------------------------------------------------
+alter table public.teacher_profiles      enable row level security;
+alter table public.subscription_requests enable row level security;
+alter table public.payments              enable row level security;
+alter table public.teacher_subscriptions enable row level security;
+
+drop policy if exists teacher_profiles_select on public.teacher_profiles;
+create policy teacher_profiles_select on public.teacher_profiles for select to authenticated
+  using (true);
+
+drop policy if exists teacher_profiles_write on public.teacher_profiles;
+create policy teacher_profiles_write on public.teacher_profiles for all to authenticated
+  using (teacher_id = auth.uid() or public.is_manager())
+  with check (teacher_id = auth.uid() or public.is_manager());
+
+drop policy if exists subscription_requests_select on public.subscription_requests;
+create policy subscription_requests_select on public.subscription_requests for select to authenticated
+  using (student_id = auth.uid() or teacher_id = auth.uid() or public.is_manager());
+
+drop policy if exists payments_select on public.payments;
+create policy payments_select on public.payments for select to authenticated
+  using (student_id = auth.uid() or teacher_id = auth.uid() or public.is_manager());
+
+drop policy if exists teacher_subscriptions_select on public.teacher_subscriptions;
+create policy teacher_subscriptions_select on public.teacher_subscriptions for select to authenticated
+  using (student_id = auth.uid() or teacher_id = auth.uid() or public.is_manager());
+
+grant select on public.teacher_profiles, public.subscription_requests,
+  public.payments, public.teacher_subscriptions to authenticated;
+grant insert, update, delete on public.teacher_profiles to authenticated;
+
+-- 7) دوال مساعدة -----------------------------------------------------------
+
+-- هل الطالب الحالي عنده اشتراك ساري مع المعلم ده؟
+create or replace function public.student_can_chat(p_teacher uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1 from public.teacher_subscriptions s
+    where s.teacher_id = p_teacher
+      and s.student_id = auth.uid()
+      and s.status = 'active'
+      and (s.ends_on is null or s.ends_on >= current_date)
+  );
+$$;
+
+grant execute on function public.student_can_chat(uuid) to authenticated;
+
+-- هل المستخدم ده معلم؟ (دالة منفصلة عشان سياسات RLS ما تحتاجش تقرا جدول profiles)
+create or replace function public.is_teacher_user(p_user uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select exists (select 1 from public.profiles p where p.id = p_user and p.role = 'teacher');
+$$;
+
+grant execute on function public.is_teacher_user(uuid) to authenticated;
+
+-- هل الطالب ده عنده اشتراك ساري مع المعلم الحالي؟
+create or replace function public.teacher_has_subscriber(p_student uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1 from public.teacher_subscriptions s
+    where s.teacher_id = auth.uid()
+      and s.student_id = p_student
+      and s.status = 'active'
+      and (s.ends_on is null or s.ends_on >= current_date)
+  );
+$$;
+
+grant execute on function public.teacher_has_subscriber(uuid) to authenticated;
+
+-- تحويل الاشتراكات اللي عدّت مدتها لحالة "منتهي" (بتتنادى قبل أي قايمة)
+create or replace function public.expire_subscriptions()
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_count integer := 0;
+begin
+  update public.teacher_subscriptions
+     set status = 'expired', updated_at = now()
+   where status = 'active'
+     and ends_on is not null
+     and ends_on < current_date;
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$$;
+
+grant execute on function public.expire_subscriptions() to authenticated;
+
+-- 8) حفظ إعدادات المعلم وأسعاره --------------------------------------------
+create or replace function public.save_teacher_profile(
+  p_headline text default null,
+  p_about text default null,
+  p_subjects text default null,
+  p_experience integer default null,
+  p_content_price numeric default 0,
+  p_content_days integer default 30,
+  p_session_price numeric default 0,
+  p_payment_note text default null,
+  p_is_public boolean default true
+)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid  uuid := auth.uid();
+  v_role public.user_role;
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select role into v_role from public.profiles where id = v_uid;
+  if v_role is distinct from 'teacher' and not public.is_manager() then
+    raise exception 'not_a_teacher';
+  end if;
+
+  if coalesce(p_content_price, 0) < 0 or coalesce(p_session_price, 0) < 0 then
+    raise exception 'invalid_price';
+  end if;
+
+  insert into public.teacher_profiles (
+    teacher_id, headline, about, subjects, experience_years,
+    content_price, content_days, session_price, payment_note, is_public, updated_at
+  )
+  values (
+    v_uid, nullif(btrim(coalesce(p_headline, '')), ''), nullif(btrim(coalesce(p_about, '')), ''),
+    nullif(btrim(coalesce(p_subjects, '')), ''), p_experience,
+    coalesce(p_content_price, 0), coalesce(nullif(p_content_days, 0), 30),
+    coalesce(p_session_price, 0), nullif(btrim(coalesce(p_payment_note, '')), ''),
+    coalesce(p_is_public, true), now()
+  )
+  on conflict (teacher_id) do update
+     set headline         = excluded.headline,
+         about            = excluded.about,
+         subjects         = excluded.subjects,
+         experience_years = excluded.experience_years,
+         content_price    = excluded.content_price,
+         content_days     = excluded.content_days,
+         session_price    = excluded.session_price,
+         payment_note     = excluded.payment_note,
+         is_public        = excluded.is_public,
+         updated_at       = now();
+
+  return 'saved';
+end;
+$$;
+
+grant execute on function public.save_teacher_profile(text, text, text, integer, numeric, integer, numeric, text, boolean) to authenticated;
+
+-- 9) قراءة ملف المعلم العام (نبذة + أسعار + فصول + معاينات) ----------------
+create or replace function public.teacher_public_profile(p_teacher uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select jsonb_build_object(
+    'id', p.id,
+    'name', coalesce(nullif(p.full_name, ''), p.username, 'معلم'),
+    'username', p.username,
+    'photo', p.photo_url,
+    'specialization', coalesce(p.specialization, ''),
+    'headline', coalesce(tp.headline, ''),
+    'about', coalesce(nullif(tp.about, ''), nullif(p.bio, ''), ''),
+    'subjects', coalesce(tp.subjects, ''),
+    'experience', coalesce(tp.experience_years, 0),
+    'contentPrice', coalesce(tp.content_price, 0),
+    'contentDays', coalesce(tp.content_days, 30),
+    'sessionPrice', coalesce(tp.session_price, 0),
+    'paymentNote', coalesce(tp.payment_note, ''),
+    'isPublic', coalesce(tp.is_public, true),
+    'studentsCount', (
+      select count(distinct m.student_id) from public.class_members m
+      join public.classes c on c.id = m.class_id
+      where c.teacher_id = p.id
+    ),
+    'classes', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', c.id,
+               'name', c.name,
+               'gradeLevel', coalesce(c.grade_level, ''),
+               'description', coalesce(c.description, ''),
+               'studentsCount', (select count(*) from public.class_members m where m.class_id = c.id),
+               'joined', exists (select 1 from public.class_members m where m.class_id = c.id and m.student_id = auth.uid()),
+               'requestStatus', (select jr.status from public.join_requests jr where jr.class_id = c.id and jr.student_id = auth.uid())
+             ) order by c.name)
+      from public.classes c
+      where c.teacher_id = p.id and c.is_active
+    ), '[]'::jsonb),
+    'previews', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'title', l.title,
+               'content', coalesce(l.content, ''),
+               'className', c.name
+             ) order by l.created_at desc)
+      from public.lessons l
+      join public.classes c on c.id = l.class_id
+      where c.teacher_id = p.id and l.is_preview and l.is_published
+    ), '[]'::jsonb),
+    'files', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'title', m.title,
+               'fileName', coalesce(m.file_name, ''),
+               'type', coalesce(m.mime_type, ''),
+               'size', coalesce(m.size_bytes, 0),
+               'className', c.name
+             ) order by m.created_at desc)
+      from public.materials m
+      join public.classes c on c.id = m.class_id
+      where c.teacher_id = p.id and m.is_preview
+    ), '[]'::jsonb),
+    'myRequest', (
+      select jsonb_build_object('id', r.id, 'kind', r.kind, 'status', r.status, 'price', r.price, 'days', r.days,
+                                'createdAt', r.created_at)
+      from public.subscription_requests r
+      where r.teacher_id = p.id and r.student_id = auth.uid()
+      order by r.created_at desc limit 1
+    ),
+    'mySubscription', (
+      select jsonb_build_object('kind', s.kind, 'status', s.status, 'startsOn', s.starts_on,
+                                'endsOn', s.ends_on, 'price', s.price)
+      from public.teacher_subscriptions s
+      where s.teacher_id = p.id and s.student_id = auth.uid()
+      order by s.updated_at desc limit 1
+    ),
+    'canChat', public.student_can_chat(p.id)
+  )
+  from public.profiles p
+  left join public.teacher_profiles tp on tp.teacher_id = p.id
+  where p.id = p_teacher and p.role = 'teacher';
+$$;
+
+grant execute on function public.teacher_public_profile(uuid) to authenticated;
+
+-- 10) قايمة المعلمين للطالب (بالأسعار وحالة الاشتراك) ----------------------
+--      دالة جديدة لوحدها (مش تعديل على list_teachers_for_student القديمة)
+--      عشان الملف يفضل آمن لو اتشغّل أكتر من مرة ومن غير ما نغيّر نوع رجوع دالة موجودة.
+create or replace function public.student_teacher_directory()
+returns table (
+  teacher_uid    uuid,
+  teacher_name   text,
+  teacher_spec   text,
+  headline       text,
+  content_price  numeric,
+  content_days   integer,
+  session_price  numeric,
+  active_classes integer,
+  total_students integer,
+  sub_status     text,
+  class_list     jsonb
+)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select
+    p.id,
+    coalesce(nullif(p.full_name, ''), p.username, 'معلم'),
+    coalesce(p.specialization, ''),
+    coalesce(tp.headline, ''),
+    coalesce(tp.content_price, 0),
+    coalesce(tp.content_days, 30),
+    coalesce(tp.session_price, 0),
+    (select count(*)::int from public.classes c where c.teacher_id = p.id and c.is_active),
+    (select count(distinct m.student_id)::int
+       from public.class_members m
+       join public.classes c on c.id = m.class_id
+      where c.teacher_id = p.id),
+    (select s.status from public.teacher_subscriptions s
+      where s.teacher_id = p.id and s.student_id = auth.uid()
+      order by s.updated_at desc limit 1),
+    coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', c.id,
+               'name', c.name,
+               'gradeLevel', coalesce(c.grade_level, ''),
+               'studentsCount', (select count(*)::int from public.class_members m where m.class_id = c.id),
+               'joined', exists (
+                 select 1 from public.class_members m
+                 where m.class_id = c.id and m.student_id = auth.uid()
+               ),
+               'requestStatus', (
+                 select jr.status from public.join_requests jr
+                 where jr.class_id = c.id and jr.student_id = auth.uid()
+               )
+             ) order by c.name)
+      from public.classes c
+      where c.teacher_id = p.id and c.is_active
+    ), '[]'::jsonb)
+  from public.profiles p
+  left join public.teacher_profiles tp on tp.teacher_id = p.id
+  where p.role = 'teacher' and p.status = 'active' and coalesce(tp.is_public, true)
+  order by 2;
+$$;
+
+grant execute on function public.student_teacher_directory() to authenticated;
+
+-- 11) الطالب يطلب اشتراك ---------------------------------------------------
+create or replace function public.request_subscription(p_teacher uuid, p_kind text default 'content', p_note text default null)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid   uuid := auth.uid();
+  v_role  public.user_role;
+  v_name  text;
+  v_tp    public.teacher_profiles;
+  v_price numeric := 0;
+  v_days  integer := 30;
+  v_kind  text := coalesce(nullif(p_kind, ''), 'content');
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select role, coalesce(nullif(full_name, ''), username) into v_role, v_name
+    from public.profiles where id = v_uid;
+
+  if v_role is distinct from 'student' then
+    raise exception 'not_a_student';
+  end if;
+
+  if v_kind not in ('content', 'session') then
+    raise exception 'invalid_kind';
+  end if;
+
+  if not exists (
+    select 1 from public.profiles p where p.id = p_teacher and p.role = 'teacher' and p.status = 'active'
+  ) then
+    raise exception 'teacher_not_found';
+  end if;
+
+  select * into v_tp from public.teacher_profiles where teacher_id = p_teacher;
+  if v_kind = 'content' then
+    v_price := coalesce(v_tp.content_price, 0);
+    v_days  := coalesce(v_tp.content_days, 30);
+  else
+    v_price := coalesce(v_tp.session_price, 0);
+    v_days  := 1;
+  end if;
+
+  if exists (
+    select 1 from public.teacher_subscriptions s
+    where s.teacher_id = p_teacher and s.student_id = v_uid
+      and s.status = 'active' and (s.ends_on is null or s.ends_on >= current_date)
+  ) then
+    raise exception 'already_subscribed';
+  end if;
+
+  insert into public.subscription_requests (teacher_id, student_id, kind, price, days, status, note)
+  values (p_teacher, v_uid, v_kind, v_price, v_days, 'pending', nullif(btrim(coalesce(p_note, '')), ''))
+  on conflict (teacher_id, student_id, kind) do update
+     set price      = excluded.price,
+         days       = excluded.days,
+         status     = 'pending',
+         note       = excluded.note,
+         created_at = now(),
+         decided_at = null,
+         decided_by = null;
+
+  insert into public.notifications (recipient_id, sender_id, title, body, kind)
+  values (p_teacher, v_uid, 'طلب اشتراك جديد',
+          coalesce(v_name, 'طالب') || ' طلب اشتراك ' ||
+          case when v_kind = 'content' then 'المحتوى' else 'الحصة' end, 'subscription');
+
+  return 'pending';
+end;
+$$;
+
+grant execute on function public.request_subscription(uuid, text, text) to authenticated;
+
+-- 12) المعلم يوافق أو يرفض طلب الاشتراك ------------------------------------
+create or replace function public.decide_subscription_request(p_request uuid, p_approve boolean default true, p_note text default null)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_req   public.subscription_requests;
+  v_label text;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select * into v_req from public.subscription_requests where id = p_request;
+  if v_req.id is null then
+    raise exception 'request_not_found';
+  end if;
+
+  if not (v_req.teacher_id = auth.uid() or public.is_manager()) then
+    raise exception 'not_your_request';
+  end if;
+
+  v_label := case when v_req.kind = 'content' then 'المحتوى' else 'الحصة' end;
+
+  if coalesce(p_approve, true) then
+    if coalesce(v_req.price, 0) <= 0 then
+      -- مجاني: الاشتراك بيفتح على طول بعد الموافقة
+      insert into public.teacher_subscriptions (teacher_id, student_id, kind, status, price, starts_on, ends_on, renewals)
+      values (v_req.teacher_id, v_req.student_id, v_req.kind, 'active', 0, current_date, null, 0)
+      on conflict (teacher_id, student_id, kind) do update
+         set status = 'active', price = 0, ends_on = null, updated_at = now();
+
+      update public.subscription_requests
+         set status = 'active', decided_at = now(), decided_by = auth.uid(), note = coalesce(p_note, note)
+       where id = p_request;
+
+      insert into public.notifications (recipient_id, sender_id, title, body, kind)
+      values (v_req.student_id, auth.uid(), 'تم قبول اشتراكك',
+              'اشتراك ' || v_label || ' اتفتح — الشات مع المعلم بقى متاح.', 'subscription');
+
+      return 'active';
+    end if;
+
+    update public.subscription_requests
+       set status = 'approved', decided_at = now(), decided_by = auth.uid(), note = coalesce(p_note, note)
+     where id = p_request;
+
+    insert into public.notifications (recipient_id, sender_id, title, body, kind)
+    values (v_req.student_id, auth.uid(), 'تم قبول طلب الاشتراك',
+            'حوّل ' || v_req.price || ' جنيه فودافون كاش وابعت صورة التحويل عشان يتفعّل اشتراك ' || v_label || '.', 'subscription');
+
+    return 'approved';
+  end if;
+
+  update public.subscription_requests
+     set status = 'rejected', decided_at = now(), decided_by = auth.uid(), note = coalesce(p_note, note)
+   where id = p_request;
+
+  insert into public.notifications (recipient_id, sender_id, title, body, kind)
+  values (v_req.student_id, auth.uid(), 'طلب الاشتراك اترفض',
+          'طلب اشتراك ' || v_label || ' اترفض.', 'subscription');
+
+  return 'rejected';
+end;
+$$;
+
+grant execute on function public.decide_subscription_request(uuid, boolean, text) to authenticated;
+
+-- 13) الطالب يبعت الدفعة (صورة التحويل) ------------------------------------
+create or replace function public.submit_payment(
+  p_request uuid,
+  p_amount numeric default null,
+  p_reference text default null,
+  p_proof_path text default null,
+  p_note text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_req public.subscription_requests;
+  v_id  uuid;
+  v_name text;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select * into v_req from public.subscription_requests where id = p_request;
+  if v_req.id is null then
+    raise exception 'request_not_found';
+  end if;
+  if v_req.student_id <> auth.uid() then
+    raise exception 'not_your_request';
+  end if;
+  if v_req.status <> 'approved' then
+    raise exception 'request_not_approved';
+  end if;
+  if nullif(btrim(coalesce(p_proof_path, '')), '') is null then
+    raise exception 'proof_required';
+  end if;
+
+  insert into public.payments (request_id, teacher_id, student_id, kind, amount, reference,
+                               proof_path, note, status, period_days)
+  values (v_req.id, v_req.teacher_id, v_req.student_id, v_req.kind,
+          coalesce(nullif(p_amount, 0), v_req.price), nullif(btrim(coalesce(p_reference, '')), ''),
+          p_proof_path, nullif(btrim(coalesce(p_note, '')), ''), 'submitted', v_req.days)
+  returning id into v_id;
+
+  select coalesce(nullif(full_name, ''), username) into v_name from public.profiles where id = auth.uid();
+
+  insert into public.notifications (recipient_id, sender_id, title, body, kind)
+  values (v_req.teacher_id, auth.uid(), 'دفعة جديدة في انتظار التأكيد',
+          coalesce(v_name, 'طالب') || ' بعت إثبات تحويل بمبلغ ' || coalesce(nullif(p_amount, 0), v_req.price) || ' جنيه.', 'payment');
+
+  return v_id;
+end;
+$$;
+
+grant execute on function public.submit_payment(uuid, numeric, text, text, text) to authenticated;
+
+-- 14) تأكيد الدفع وتفعيل/تجديد الاشتراك ------------------------------------
+create or replace function public.confirm_payment(p_payment uuid, p_approve boolean default true, p_note text default null)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_pay   public.payments;
+  v_days  integer;
+  v_label text;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select * into v_pay from public.payments where id = p_payment;
+  if v_pay.id is null then
+    raise exception 'payment_not_found';
+  end if;
+
+  if not (v_pay.teacher_id = auth.uid() or public.is_manager()) then
+    raise exception 'not_your_payment';
+  end if;
+
+  if v_pay.status = 'confirmed' then
+    raise exception 'already_confirmed';
+  end if;
+
+  v_days := coalesce(nullif(v_pay.period_days, 0), 30);
+  v_label := case when v_pay.kind = 'content' then 'المحتوى' else 'الحصة' end;
+
+  if coalesce(p_approve, true) then
+    update public.payments
+       set status = 'confirmed', decided_at = now(), decided_by = auth.uid(),
+           decision_note = nullif(btrim(coalesce(p_note, '')), '')
+     where id = p_payment;
+
+    insert into public.teacher_subscriptions
+      (teacher_id, student_id, kind, status, price, starts_on, ends_on, last_payment_id, renewals)
+    values
+      (v_pay.teacher_id, v_pay.student_id, v_pay.kind, 'active', v_pay.amount,
+       current_date, current_date + v_days, p_payment, 0)
+    on conflict (teacher_id, student_id, kind) do update
+       set status          = 'active',
+           price           = excluded.price,
+           starts_on       = least(public.teacher_subscriptions.starts_on, current_date),
+           ends_on         = greatest(coalesce(public.teacher_subscriptions.ends_on, current_date), current_date) + v_days,
+           last_payment_id = excluded.last_payment_id,
+           renewals        = public.teacher_subscriptions.renewals + 1,
+           updated_at      = now();
+
+    update public.subscription_requests
+       set status = 'active'
+     where id = v_pay.request_id;
+
+    insert into public.notifications (recipient_id, sender_id, title, body, kind)
+    values (v_pay.student_id, auth.uid(), 'تم تأكيد الدفع',
+            'اشتراك ' || v_label || ' اتفعّل — الشات مع المعلم بقى متاح.', 'payment');
+
+    return 'confirmed';
+  end if;
+
+  update public.payments
+     set status = 'rejected', decided_at = now(), decided_by = auth.uid(),
+         decision_note = nullif(btrim(coalesce(p_note, '')), '')
+   where id = p_payment;
+
+  insert into public.notifications (recipient_id, sender_id, title, body, kind)
+  values (v_pay.student_id, auth.uid(), 'الدفعة اترفضت',
+          'الدفعة اترفضت.' || coalesce(' السبب: ' || nullif(btrim(p_note), ''), ''), 'payment');
+
+  return 'rejected';
+end;
+$$;
+
+grant execute on function public.confirm_payment(uuid, boolean, text) to authenticated;
+
+-- 15) اشتراكات الطالب (مع حالة الشات) --------------------------------------
+create or replace function public.my_teacher_subscriptions()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  perform public.expire_subscriptions();
+
+  return coalesce((
+    select jsonb_agg(row_to_json(x) order by x."updatedAt" desc)
+    from (
+      select s.id,
+             s.teacher_id as "teacherId",
+             coalesce(nullif(p.full_name, ''), p.username, 'معلم') as "teacherName",
+             coalesce(p.specialization, '') as "teacherSpec",
+             s.kind,
+             s.status,
+             s.price,
+             s.starts_on as "startsOn",
+             s.ends_on as "endsOn",
+             s.updated_at as "updatedAt",
+             (s.status = 'active' and (s.ends_on is null or s.ends_on >= current_date)) as "canChat",
+             (select r.id from public.subscription_requests r
+               where r.teacher_id = s.teacher_id and r.student_id = v_uid and r.kind = s.kind
+               order by r.created_at desc limit 1) as "requestId",
+             (select count(*) from public.payments pay
+               where pay.teacher_id = s.teacher_id and pay.student_id = v_uid and pay.status = 'submitted') as "pendingPayments"
+      from public.teacher_subscriptions s
+      join public.profiles p on p.id = s.teacher_id
+      where s.student_id = v_uid
+    ) x
+  ), '[]'::jsonb);
+end;
+$$;
+
+grant execute on function public.my_teacher_subscriptions() to authenticated;
+
+-- 16) لوحة اشتراكات المعلم (طلبات + دفعات + مشتركين + إجمالي) ---------------
+create or replace function public.teacher_subscription_board()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid  uuid := auth.uid();
+  v_mode text;
+  v_pct  numeric;
+  v_total numeric;
+begin
+  perform public.expire_subscriptions();
+
+  select coalesce(commission_mode, 'none'), coalesce(commission_teacher_pct, 0)
+    into v_mode, v_pct
+    from public.platform_settings where id = true;
+
+  select coalesce(sum(amount), 0) into v_total
+    from public.payments where teacher_id = v_uid and status = 'confirmed';
+
+  return jsonb_build_object(
+    'requests', coalesce((
+      select jsonb_agg(row_to_json(r) order by r."createdAt" desc)
+      from (
+        select sr.id, sr.kind, sr.status, sr.price, sr.days, sr.note,
+               sr.created_at as "createdAt",
+               sr.student_id as "studentId",
+               coalesce(nullif(sp.full_name, ''), sp.username, 'طالب') as "studentName",
+               coalesce(sp.username, '') as username,
+               coalesce(sp.email, '') as email
+        from public.subscription_requests sr
+        join public.profiles sp on sp.id = sr.student_id
+        where sr.teacher_id = v_uid
+      ) r
+    ), '[]'::jsonb),
+    'payments', coalesce((
+      select jsonb_agg(row_to_json(pay) order by pay."submittedAt" desc)
+      from (
+        select pm.id, pm.kind, pm.amount, pm.status, pm.reference, pm.proof_path as "proofPath",
+               pm.note, pm.submitted_at as "submittedAt", pm.decided_at as "decidedAt",
+               pm.decision_note as "decisionNote",
+               pm.student_id as "studentId",
+               coalesce(nullif(sp.full_name, ''), sp.username, 'طالب') as "studentName"
+        from public.payments pm
+        join public.profiles sp on sp.id = pm.student_id
+        where pm.teacher_id = v_uid
+      ) pay
+    ), '[]'::jsonb),
+    'subscribers', coalesce((
+      select jsonb_agg(row_to_json(s) order by s."endsOn" desc nulls first)
+      from (
+        select ts.id, ts.kind, ts.status, ts.price, ts.starts_on as "startsOn", ts.ends_on as "endsOn",
+               ts.renewals, ts.student_id as "studentId",
+               coalesce(nullif(sp.full_name, ''), sp.username, 'طالب') as "studentName",
+               (ts.status = 'active' and (ts.ends_on is null or ts.ends_on >= current_date)) as "canChat"
+        from public.teacher_subscriptions ts
+        join public.profiles sp on sp.id = ts.student_id
+        where ts.teacher_id = v_uid
+      ) s
+    ), '[]'::jsonb),
+    'revenue', jsonb_build_object(
+      'confirmed', v_total,
+      'commissionMode', v_mode,
+      'teacherPct', v_pct,
+      'teacherShare', case when v_mode = 'percent' then v_total * v_pct / 100 else v_total end,
+      'platformShare', case when v_mode = 'percent' then v_total - (v_total * v_pct / 100) else 0 end
+    )
+  );
+end;
+$$;
+
+grant execute on function public.teacher_subscription_board() to authenticated;
+
+-- 17) كل المدفوعات (للمدير) -------------------------------------------------
+create or replace function public.all_payments()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if not public.is_manager() then
+    raise exception 'not_allowed';
+  end if;
+
+  return coalesce((
+    select jsonb_agg(row_to_json(x) order by x."submittedAt" desc)
+    from (
+      select pm.id, pm.kind, pm.amount, pm.status, pm.reference, pm.proof_path as "proofPath",
+             pm.note, pm.submitted_at as "submittedAt", pm.decided_at as "decidedAt",
+             pm.decision_note as "decisionNote",
+             pm.student_id as "studentId",
+             coalesce(nullif(st.full_name, ''), st.username, 'طالب') as "studentName",
+             pm.teacher_id as "teacherId",
+             coalesce(nullif(te.full_name, ''), te.username, 'معلم') as "teacherName"
+      from public.payments pm
+      join public.profiles st on st.id = pm.student_id
+      join public.profiles te on te.id = pm.teacher_id
+    ) x
+  ), '[]'::jsonb);
+end;
+$$;
+
+grant execute on function public.all_payments() to authenticated;
+
+-- 18) الشات: سياسات إضافية للطالب والمعلم المشتركين -------------------------
+drop policy if exists messages_insert_student_teacher on public.messages;
+create policy messages_insert_student_teacher on public.messages for insert to authenticated
+  with check (
+    sender_id = auth.uid()
+    and recipient_id is not null
+    and class_id is null
+    and public.is_teacher_user(recipient_id)
+    and public.student_can_chat(recipient_id)
+  );
+
+drop policy if exists messages_insert_teacher_subscriber on public.messages;
+create policy messages_insert_teacher_subscriber on public.messages for insert to authenticated
+  with check (
+    sender_id = auth.uid()
+    and recipient_id is not null
+    and class_id is null
+    and public.teacher_has_subscriber(recipient_id)
+  );
+
+-- 19) التخزين: bucket اسمه payments لإثباتات التحويل ------------------------
+--     المسار: <student_uid>/<teacher_uid>/<timestamp>-<file_name>
+insert into storage.buckets (id, name, public)
+values ('payments', 'payments', false)
+on conflict (id) do nothing;
+
+drop policy if exists payments_objects_insert on storage.objects;
+create policy payments_objects_insert on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'payments'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists payments_objects_read on storage.objects;
+create policy payments_objects_read on storage.objects for select to authenticated
+  using (
+    bucket_id = 'payments'
+    and (
+      (storage.foldername(name))[1] = auth.uid()::text
+      or (storage.foldername(name))[2] = auth.uid()::text
+      or public.is_manager()
+    )
+  );
+
+-- إرجاع الإعداد الافتراضي بعد ما خلصنا
+set check_function_bodies = on;
+
+set check_function_bodies = on;
+
+-- ---------------------------------------------------------------------------
+-- 11) المرحلة 5: عمولة المنصة على اشتراكات الطلاب
+--
+--  الفلوس بتتحصّل على محفظة المنصة (فودافون كاش)، والمدير هو اللي بيأكد الدفع،
+--  والقاعدة بتحسب نصيب المنصة ونصيب المعلم على كل دفعة وتخزّن النسبة وقت الدفع
+--  (فتغيير النسبة بعد كده مبيأثرش على الدفعات القديمة).
+--
+--  الجديد:
+--    platform_settings.platform_commission_pct   نسبة المنصة (0-100، افتراضي 20)
+--    platform_settings.platform_wallet           محفظة المنصة
+--    payments.platform_pct / platform_share / teacher_share / payout_id
+--    teacher_payouts                             سجل تحويلات المنصة للمعلمين
+--  + دوال: set_platform_commission_pct, confirm_payment (نسخة المدير),
+--    manager_commission_board, record_teacher_payout, teacher_commission_summary,
+--    wallet_summary (ملخص الرصيد لكل دور), wallet_ledger (سجل الحركات),
+--    student_profile (ملف الطالب الشخصي بصلاحيات محددة),
+--    decide_subscription_request (نسخة بمدة محددة للاشتراك المجاني),
+--    request_subscription (منع التكرار لنفس النوع بس)
+-- ---------------------------------------------------------------------------
+set check_function_bodies = off;
+
+-- 1) إعدادات النسبة والمحفظة -----------------------------------------------
+alter table public.platform_settings add column if not exists platform_commission_pct numeric(5, 2) not null default 20;
+alter table public.platform_settings add column if not exists platform_wallet text;
+
+update public.platform_settings
+   set platform_commission_pct = 20
+ where id = true and (platform_commission_pct is null or platform_commission_pct < 0 or platform_commission_pct > 100);
+
+update public.platform_settings
+   set platform_wallet = '01063089918'
+ where id = true and (platform_wallet is null or btrim(platform_wallet) = '');
+
+do $$ begin
+  alter table public.platform_settings add constraint platform_settings_commission_pct_chk
+    check (platform_commission_pct >= 0 and platform_commission_pct <= 100);
+exception when duplicate_object then null; end $$;
+
+-- 2) لقطة النسبة على كل دفعة -----------------------------------------------
+alter table public.payments add column if not exists platform_pct numeric(5, 2);
+alter table public.payments add column if not exists platform_share numeric(10, 2);
+alter table public.payments add column if not exists teacher_share numeric(10, 2);
+alter table public.payments add column if not exists payout_id uuid;
+
+-- 3) سجل تحويلات المنصة للمعلمين ------------------------------------------
+create table if not exists public.teacher_payouts (
+  id         uuid primary key default gen_random_uuid(),
+  teacher_id uuid not null references public.profiles (id) on delete cascade,
+  amount     numeric(10, 2) not null default 0,
+  method     text not null default 'vodafone_cash',
+  note       text,
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+do $$ begin
+  alter table public.payments add constraint payments_payout_fk
+    foreign key (payout_id) references public.teacher_payouts (id) on delete set null;
+exception when duplicate_object then null; end $$;
+
+create index if not exists teacher_payouts_teacher_idx on public.teacher_payouts (teacher_id, created_at desc);
+create index if not exists payments_payout_idx on public.payments (payout_id);
+
+alter table public.teacher_payouts enable row level security;
+
+drop policy if exists teacher_payouts_select on public.teacher_payouts;
+create policy teacher_payouts_select on public.teacher_payouts for select to authenticated
+  using (teacher_id = auth.uid() or public.is_manager());
+
+grant select on public.teacher_payouts to authenticated;
+
+-- الدفعات المؤكدة اللي اتسجلت قبل كده: نكمّلها بالنسبة الحالية عشان الأرقام تطلع مضبوطة
+update public.payments
+   set platform_pct = coalesce(platform_pct,
+        (select platform_commission_pct from public.platform_settings where id = true), 20)
+ where status = 'confirmed' and platform_pct is null;
+
+update public.payments
+   set platform_share = round(amount * platform_pct / 100, 2)
+ where platform_share is null and platform_pct is not null;
+
+update public.payments
+   set teacher_share = amount - coalesce(platform_share, 0)
+ where teacher_share is null;
+
+-- 4) نسبة المنصة (للمدير) --------------------------------------------------
+create or replace function public.set_platform_commission_pct(p_pct numeric)
+returns numeric
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_pct numeric := coalesce(p_pct, 20);
+begin
+  if not public.is_manager() then
+    raise exception 'not_allowed';
+  end if;
+  if v_pct < 0 or v_pct > 100 then
+    raise exception 'invalid_pct';
+  end if;
+
+  update public.platform_settings set platform_commission_pct = v_pct where id = true;
+  return v_pct;
+end;
+$$;
+
+grant execute on function public.set_platform_commission_pct(numeric) to authenticated;
+
+-- 5) تأكيد الدفع (المدير بس) + حساب نصيب المنصة والمعلم ---------------------
+create or replace function public.confirm_payment(p_payment uuid, p_approve boolean default true, p_note text default null)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_pay    public.payments;
+  v_days   integer;
+  v_pct    numeric;
+  v_plat   numeric;
+  v_teach  numeric;
+  v_label  text;
+  v_teacher uuid;
+  v_class  text;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  -- الفلوس بتتحصّل على محفظة المنصة، فالتأكيد للمدير بس
+  if not public.is_manager() then
+    raise exception 'manager_only';
+  end if;
+
+  select * into v_pay from public.payments where id = p_payment;
+  if v_pay.id is null then
+    raise exception 'payment_not_found';
+  end if;
+  if v_pay.status = 'confirmed' then
+    raise exception 'already_confirmed';
+  end if;
+
+  v_days := coalesce(nullif(v_pay.period_days, 0), 30);
+  v_label := case when v_pay.kind = 'content' then 'المحتوى' else 'الحصة' end;
+  v_teacher := v_pay.teacher_id;
+  select coalesce(name, '') into v_class from public.classes where teacher_id = v_teacher limit 1;
+
+  if coalesce(p_approve, true) then
+    -- النسبة وقت الدفع بس هي اللي بتتحسب
+    select coalesce(platform_commission_pct, 20) into v_pct
+      from public.platform_settings where id = true;
+    v_pct := coalesce(v_pct, 20);
+    v_plat := round(v_pay.amount * v_pct / 100, 2);
+    v_teach := v_pay.amount - v_plat;
+
+    update public.payments
+       set status = 'confirmed',
+           decided_at = now(),
+           decided_by = auth.uid(),
+           decision_note = nullif(btrim(coalesce(p_note, '')), ''),
+           platform_pct = v_pct,
+           platform_share = v_plat,
+           teacher_share = v_teach
+     where id = p_payment;
+
+    insert into public.teacher_subscriptions
+      (teacher_id, student_id, kind, status, price, starts_on, ends_on, last_payment_id, renewals)
+    values
+      (v_pay.teacher_id, v_pay.student_id, v_pay.kind, 'active', v_pay.amount,
+       current_date, current_date + v_days, p_payment, 0)
+    on conflict (teacher_id, student_id, kind) do update
+       set status          = 'active',
+           price           = excluded.price,
+           starts_on       = least(public.teacher_subscriptions.starts_on, current_date),
+           ends_on         = greatest(coalesce(public.teacher_subscriptions.ends_on, current_date), current_date) + v_days,
+           last_payment_id = excluded.last_payment_id,
+           renewals        = public.teacher_subscriptions.renewals + 1,
+           updated_at      = now();
+
+    update public.subscription_requests set status = 'active' where id = v_pay.request_id;
+
+    insert into public.notifications (recipient_id, sender_id, title, body, kind)
+    values (v_pay.student_id, auth.uid(), 'تم تأكيد الدفع',
+            'اشتراك ' || v_label || ' اتفعّل — الشات مع المعلم بقى متاح.', 'payment');
+
+    insert into public.notifications (recipient_id, sender_id, title, body, kind)
+    values (v_pay.teacher_id, auth.uid(), 'دفعة طالب اتأكدت',
+            'دفعة بمبلغ ' || v_pay.amount || ' جنيه اتأكدت. نصيبك ' || v_teach ||
+            ' جنيه ونصيب المنصة ' || v_plat || ' جنيه.', 'payment');
+
+    return 'confirmed';
+  end if;
+
+  update public.payments
+     set status = 'rejected', decided_at = now(), decided_by = auth.uid(),
+         decision_note = nullif(btrim(coalesce(p_note, '')), '')
+   where id = p_payment;
+
+  insert into public.notifications (recipient_id, sender_id, title, body, kind)
+  values (v_pay.student_id, auth.uid(), 'الدفعة اترفضت',
+          'الدفعة اترفضت.' || coalesce(' السبب: ' || nullif(btrim(p_note), ''), ''), 'payment');
+
+  return 'rejected';
+end;
+$$;
+
+grant execute on function public.confirm_payment(uuid, boolean, text) to authenticated;
+
+-- 6) لوحة المدير: النسبة + المحصّل + مستحقات كل معلم + الصرف -----------------
+create or replace function public.manager_commission_board()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_pct    numeric;
+  v_wallet text;
+begin
+  if not public.is_manager() then
+    raise exception 'not_allowed';
+  end if;
+
+  select coalesce(platform_commission_pct, 20),
+         coalesce(nullif(btrim(platform_wallet), ''), '01063089918')
+    into v_pct, v_wallet
+    from public.platform_settings where id = true;
+
+  return jsonb_build_object(
+    'pct', coalesce(v_pct, 20),
+    'wallet', coalesce(v_wallet, '01063089918'),
+    'totals', jsonb_build_object(
+      'confirmed', coalesce((select sum(amount) from public.payments where status = 'confirmed'), 0),
+      'platform', coalesce((select sum(coalesce(platform_share, 0)) from public.payments where status = 'confirmed'), 0),
+      'teachers', coalesce((select sum(coalesce(teacher_share, 0)) from public.payments where status = 'confirmed'), 0),
+      'paidOut', coalesce((select sum(amount) from public.teacher_payouts), 0),
+      'due', coalesce((
+        select sum(coalesce(teacher_share, 0)) from public.payments
+        where status = 'confirmed' and payout_id is null), 0)
+    ),
+    'teachers', coalesce((
+      select jsonb_agg(row_to_json(x) order by x."due" desc, x."teacherName")
+      from (
+        select p.id as "teacherId",
+               coalesce(nullif(p.full_name, ''), p.username, 'معلم') as "teacherName",
+               coalesce((select count(*) from public.teacher_subscriptions ts
+                          where ts.teacher_id = p.id and ts.status = 'active'), 0) as "activeSubs",
+               coalesce((select sum(pay.amount) from public.payments pay
+                          where pay.teacher_id = p.id and pay.status = 'confirmed'), 0) as "total",
+               coalesce((select sum(coalesce(pay.teacher_share, 0)) from public.payments pay
+                          where pay.teacher_id = p.id and pay.status = 'confirmed'), 0) as "share",
+               coalesce((select sum(pay.platform_share) from public.payments pay
+                          where pay.teacher_id = p.id and pay.status = 'confirmed'), 0) as "platform",
+               coalesce((select sum(po.amount) from public.teacher_payouts po
+                          where po.teacher_id = p.id), 0) as "paidOut",
+               coalesce((select sum(coalesce(pay.teacher_share, 0)) from public.payments pay
+                          where pay.teacher_id = p.id and pay.status = 'confirmed'
+                            and pay.payout_id is null), 0) as "due"
+        from public.profiles p
+        where p.role = 'teacher'
+      ) x
+    ), '[]'::jsonb),
+    'pending', coalesce((
+      select jsonb_agg(row_to_json(y) order by y."submittedAt" desc)
+      from (
+        select pm.id, pm.kind, pm.amount, pm.reference, pm.proof_path as "proofPath", pm.note,
+               pm.submitted_at as "submittedAt",
+               pm.student_id as "studentId",
+               coalesce(nullif(st.full_name, ''), st.username, 'طالب') as "studentName",
+               pm.teacher_id as "teacherId",
+               coalesce(nullif(te.full_name, ''), te.username, 'معلم') as "teacherName"
+        from public.payments pm
+        join public.profiles st on st.id = pm.student_id
+        join public.profiles te on te.id = pm.teacher_id
+        where pm.status = 'submitted'
+      ) y
+    ), '[]'::jsonb),
+    'payouts', coalesce((
+      select jsonb_agg(row_to_json(z) order by z."createdAt" desc)
+      from (
+        select po.id, po.amount, po.note, po.created_at as "createdAt",
+               po.teacher_id as "teacherId",
+               coalesce(nullif(t.full_name, ''), t.username, 'معلم') as "teacherName"
+        from public.teacher_payouts po
+        join public.profiles t on t.id = po.teacher_id
+        limit 20
+      ) z
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+grant execute on function public.manager_commission_board() to authenticated;
+
+-- 7) تسجيل تحويل للمعلم (بيصفّر المستحق) -----------------------------------
+create or replace function public.record_teacher_payout(p_teacher uuid, p_note text default null)
+returns numeric
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_due    numeric := 0;
+  v_payout uuid;
+begin
+  if not public.is_manager() then
+    raise exception 'not_allowed';
+  end if;
+
+  select coalesce(sum(coalesce(teacher_share, 0)), 0) into v_due
+    from public.payments
+   where teacher_id = p_teacher and status = 'confirmed' and payout_id is null;
+
+  if v_due <= 0 then
+    raise exception 'nothing_due';
+  end if;
+
+  insert into public.teacher_payouts (teacher_id, amount, note, created_by)
+  values (p_teacher, v_due, nullif(btrim(coalesce(p_note, '')), ''), auth.uid())
+  returning id into v_payout;
+
+  update public.payments
+     set payout_id = v_payout
+   where teacher_id = p_teacher and status = 'confirmed' and payout_id is null;
+
+  insert into public.notifications (recipient_id, sender_id, title, body, kind)
+  values (p_teacher, auth.uid(), 'اتحوّل لك مستحقاتك',
+          'المنصة حوّلت لك ' || v_due || ' جنيه.', 'payout');
+
+  return v_due;
+end;
+$$;
+
+grant execute on function public.record_teacher_payout(uuid, text) to authenticated;
+
+-- 8) ملخص المعلم: إجمالي اشتراكات طلابه ونصيبه والمستحق ---------------------
+create or replace function public.teacher_commission_summary()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  return jsonb_build_object(
+    'pct', coalesce((select platform_commission_pct from public.platform_settings where id = true), 20),
+    'total', coalesce((select sum(amount) from public.payments
+                        where teacher_id = v_uid and status = 'confirmed'), 0),
+    'platform', coalesce((select sum(coalesce(platform_share, 0)) from public.payments
+                           where teacher_id = v_uid and status = 'confirmed'), 0),
+    'share', coalesce((select sum(coalesce(teacher_share, 0)) from public.payments
+                        where teacher_id = v_uid and status = 'confirmed'), 0),
+    'paidOut', coalesce((select sum(amount) from public.teacher_payouts
+                          where teacher_id = v_uid), 0),
+    'due', coalesce((select sum(coalesce(teacher_share, 0)) from public.payments
+                      where teacher_id = v_uid and status = 'confirmed' and payout_id is null), 0),
+    'students', coalesce((select count(distinct student_id) from public.teacher_subscriptions
+                           where teacher_id = v_uid), 0),
+    'activeSubs', coalesce((select count(*) from public.teacher_subscriptions
+                             where teacher_id = v_uid and status = 'active'), 0),
+    'payments', coalesce((
+      select jsonb_agg(row_to_json(x) order by x."submittedAt" desc)
+      from (
+        select pm.id, pm.kind, pm.amount, pm.status,
+               pm.student_id as "studentId",
+               pm.platform_pct as "platformPct",
+               pm.platform_share as "platformShare",
+               pm.teacher_share as "teacherShare",
+               (pm.payout_id is not null) as "paidOut",
+               pm.submitted_at as "submittedAt",
+               coalesce(nullif(sp.full_name, ''), sp.username, 'طالب') as "studentName"
+        from public.payments pm
+        join public.profiles sp on sp.id = pm.student_id
+        where pm.teacher_id = v_uid
+        limit 30
+      ) x
+    ), '[]'::jsonb),
+    'payouts', coalesce((
+      select jsonb_agg(row_to_json(y) order by y."createdAt" desc)
+      from (
+        select po.id, po.amount, po.note, po.created_at as "createdAt"
+        from public.teacher_payouts po
+        where po.teacher_id = v_uid
+        limit 20
+      ) y
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+grant execute on function public.teacher_commission_summary() to authenticated;
+
+-- 9) ملف المعلم العام: يعرض محفظة المنصة للدفع -----------------------------
+create or replace function public.teacher_public_profile(p_teacher uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select jsonb_build_object(
+    'id', p.id,
+    'name', coalesce(nullif(p.full_name, ''), p.username, 'معلم'),
+    'username', p.username,
+    'photo', p.photo_url,
+    'specialization', coalesce(p.specialization, ''),
+    'headline', coalesce(tp.headline, ''),
+    'about', coalesce(nullif(tp.about, ''), nullif(p.bio, ''), ''),
+    'subjects', coalesce(tp.subjects, ''),
+    'experience', coalesce(tp.experience_years, 0),
+    'contentPrice', coalesce(tp.content_price, 0),
+    'contentDays', coalesce(tp.content_days, 30),
+    'sessionPrice', coalesce(tp.session_price, 0),
+    'paymentNote', coalesce(tp.payment_note, ''),
+    'wallet', coalesce(
+      (select nullif(btrim(platform_wallet), '') from public.platform_settings where id = true),
+      '01063089918'),
+    'isPublic', coalesce(tp.is_public, true),
+    'studentsCount', (
+      select count(distinct m.student_id) from public.class_members m
+      join public.classes c on c.id = m.class_id
+      where c.teacher_id = p.id
+    ),
+    'classes', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', c.id,
+               'name', c.name,
+               'gradeLevel', coalesce(c.grade_level, ''),
+               'description', coalesce(c.description, ''),
+               'studentsCount', (select count(*) from public.class_members m where m.class_id = c.id),
+               'joined', exists (select 1 from public.class_members m where m.class_id = c.id and m.student_id = auth.uid()),
+               'requestStatus', (select jr.status from public.join_requests jr where jr.class_id = c.id and jr.student_id = auth.uid())
+             ) order by c.name)
+      from public.classes c
+      where c.teacher_id = p.id and c.is_active
+    ), '[]'::jsonb),
+    'previews', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'title', l.title,
+               'content', coalesce(l.content, ''),
+               'className', c.name
+             ) order by l.created_at desc)
+      from public.lessons l
+      join public.classes c on c.id = l.class_id
+      where c.teacher_id = p.id and l.is_preview and l.is_published
+    ), '[]'::jsonb),
+    'files', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'title', m.title,
+               'fileName', coalesce(m.file_name, ''),
+               'type', coalesce(m.mime_type, ''),
+               'size', coalesce(m.size_bytes, 0),
+               'className', c.name
+             ) order by m.created_at desc)
+      from public.materials m
+      join public.classes c on c.id = m.class_id
+      where c.teacher_id = p.id and m.is_preview
+    ), '[]'::jsonb),
+    'myRequest', (
+      select jsonb_build_object('id', r.id, 'kind', r.kind, 'status', r.status, 'price', r.price, 'days', r.days,
+                                'createdAt', r.created_at)
+      from public.subscription_requests r
+      where r.teacher_id = p.id and r.student_id = auth.uid()
+      order by r.created_at desc limit 1
+    ),
+    'mySubscription', (
+      select jsonb_build_object('kind', s.kind, 'status', s.status, 'startsOn', s.starts_on,
+                                'endsOn', s.ends_on, 'price', s.price)
+      from public.teacher_subscriptions s
+      where s.teacher_id = p.id and s.student_id = auth.uid()
+      order by s.updated_at desc limit 1
+    ),
+    'canChat', public.student_can_chat(p.id)
+  )
+  from public.profiles p
+  left join public.teacher_profiles tp on tp.teacher_id = p.id
+  where p.id = p_teacher and p.role = 'teacher';
+$$;
+
+grant execute on function public.teacher_public_profile(uuid) to authenticated;
+
+-- 10) لوحة اشتراكات المعلم: الإيراد بقى بنصيبه من الدفعات -------------------
+create or replace function public.teacher_subscription_board()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid    uuid := auth.uid();
+  v_pct    numeric;
+  v_total  numeric;
+  v_share  numeric;
+  v_plat   numeric;
+  v_paid   numeric;
+begin
+  perform public.expire_subscriptions();
+
+  select coalesce(platform_commission_pct, 20) into v_pct
+    from public.platform_settings where id = true;
+  v_pct := coalesce(v_pct, 20);
+
+  select coalesce(sum(amount), 0),
+         coalesce(sum(coalesce(teacher_share, 0)), 0),
+         coalesce(sum(coalesce(platform_share, 0)), 0)
+    into v_total, v_share, v_plat
+    from public.payments where teacher_id = v_uid and status = 'confirmed';
+
+  select coalesce(sum(amount), 0) into v_paid
+    from public.teacher_payouts where teacher_id = v_uid;
+
+  return jsonb_build_object(
+    'requests', coalesce((
+      select jsonb_agg(row_to_json(r) order by r."createdAt" desc)
+      from (
+        select sr.id, sr.kind, sr.status, sr.price, sr.days, sr.note,
+               sr.created_at as "createdAt",
+               sr.student_id as "studentId",
+               coalesce(nullif(sp.full_name, ''), sp.username, 'طالب') as "studentName",
+               coalesce(sp.username, '') as username,
+               coalesce(sp.email, '') as email
+        from public.subscription_requests sr
+        join public.profiles sp on sp.id = sr.student_id
+        where sr.teacher_id = v_uid
+      ) r
+    ), '[]'::jsonb),
+    'payments', coalesce((
+      select jsonb_agg(row_to_json(pay) order by pay."submittedAt" desc)
+      from (
+        select pm.id, pm.kind, pm.amount, pm.status, pm.reference, pm.proof_path as "proofPath",
+               pm.note, pm.submitted_at as "submittedAt", pm.decided_at as "decidedAt",
+               pm.decision_note as "decisionNote",
+               pm.platform_pct as "platformPct", pm.platform_share as "platformShare",
+               pm.teacher_share as "teacherShare", (pm.payout_id is not null) as "paidOut",
+               pm.student_id as "studentId",
+               coalesce(nullif(sp.full_name, ''), sp.username, 'طالب') as "studentName"
+        from public.payments pm
+        join public.profiles sp on sp.id = pm.student_id
+        where pm.teacher_id = v_uid
+      ) pay
+    ), '[]'::jsonb),
+    'subscribers', coalesce((
+      select jsonb_agg(row_to_json(s) order by s."endsOn" desc nulls first)
+      from (
+        select ts.id, ts.kind, ts.status, ts.price, ts.starts_on as "startsOn", ts.ends_on as "endsOn",
+               ts.renewals, ts.student_id as "studentId",
+               coalesce(nullif(sp.full_name, ''), sp.username, 'طالب') as "studentName",
+               (ts.status = 'active' and (ts.ends_on is null or ts.ends_on >= current_date)) as "canChat"
+        from public.teacher_subscriptions ts
+        join public.profiles sp on sp.id = ts.student_id
+        where ts.teacher_id = v_uid
+      ) s
+    ), '[]'::jsonb),
+    'revenue', jsonb_build_object(
+      'confirmed', v_total,
+      'teacherShare', v_share,
+      'platformShare', v_plat,
+      'paidOut', v_paid,
+      'due', v_share - v_paid,
+      'platformPct', v_pct,
+      'commissionMode', 'percent',
+      'teacherPct', 100 - v_pct
+    )
+  );
+end;
+$$;
+
+grant execute on function public.teacher_subscription_board() to authenticated;
+
+-- 10) صفحة الرصيد: ملخص لكل دور --------------------------------------------
+create or replace function public.wallet_summary()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid    uuid := auth.uid();
+  v_role   text;
+  v_pct    numeric := 20;
+  v_wallet text := '01063089918';
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select coalesce(platform_commission_pct, 20),
+         coalesce(nullif(btrim(platform_wallet), ''), '01063089918')
+    into v_pct, v_wallet
+    from public.platform_settings where id = true;
+  v_pct := coalesce(v_pct, 20);
+  v_wallet := coalesce(v_wallet, '01063089918');
+
+  select role into v_role from public.profiles where id = v_uid;
+
+  if v_role = 'manager' then
+    return jsonb_build_object(
+      'role', 'manager',
+      'pct', v_pct,
+      'wallet', v_wallet,
+      'totals', jsonb_build_object(
+        'confirmed', coalesce((select sum(amount) from public.payments where status = 'confirmed'), 0),
+        'platform', coalesce((select sum(coalesce(platform_share, 0)) from public.payments where status = 'confirmed'), 0),
+        'teachers', coalesce((select sum(coalesce(teacher_share, 0)) from public.payments where status = 'confirmed'), 0),
+        'paidOut', coalesce((select sum(amount) from public.teacher_payouts), 0),
+        'due', coalesce((select sum(coalesce(teacher_share, 0)) from public.payments
+                          where status = 'confirmed' and payout_id is null), 0),
+        'pending', coalesce((select sum(amount) from public.payments where status = 'submitted'), 0),
+        'pendingCount', coalesce((select count(*) from public.payments where status = 'submitted'), 0),
+        'teachersCount', coalesce((select count(*) from public.profiles where role = 'teacher'), 0)
+      )
+    );
+  end if;
+
+  if v_role = 'teacher' then
+    return jsonb_build_object(
+      'role', 'teacher',
+      'pct', v_pct,
+      'total', coalesce((select sum(amount) from public.payments
+                          where teacher_id = v_uid and status = 'confirmed'), 0),
+      'platform', coalesce((select sum(coalesce(platform_share, 0)) from public.payments
+                             where teacher_id = v_uid and status = 'confirmed'), 0),
+      'share', coalesce((select sum(coalesce(teacher_share, 0)) from public.payments
+                          where teacher_id = v_uid and status = 'confirmed'), 0),
+      'paidOut', coalesce((select sum(amount) from public.teacher_payouts
+                            where teacher_id = v_uid), 0),
+      'due', coalesce((select sum(coalesce(teacher_share, 0)) from public.payments
+                        where teacher_id = v_uid and status = 'confirmed' and payout_id is null), 0),
+      'pending', coalesce((select sum(amount) from public.payments
+                            where teacher_id = v_uid and status = 'submitted'), 0),
+      'students', coalesce((select count(distinct student_id) from public.teacher_subscriptions
+                             where teacher_id = v_uid), 0),
+      'activeSubs', coalesce((select count(*) from public.teacher_subscriptions
+                               where teacher_id = v_uid and status = 'active'), 0)
+    );
+  end if;
+
+  if v_role = 'student' then
+    return jsonb_build_object(
+      'role', 'student',
+      'paid', coalesce((select sum(amount) from public.payments
+                         where student_id = v_uid and status = 'confirmed'), 0),
+      'pending', coalesce((select sum(amount) from public.payments
+                            where student_id = v_uid and status = 'submitted'), 0),
+      'rejected', coalesce((select count(*) from public.payments
+                             where student_id = v_uid and status = 'rejected'), 0),
+      'subs', coalesce((
+        select jsonb_agg(row_to_json(x) order by x."teacherName")
+        from (
+          select ts.id,
+                 ts.kind,
+                 ts.status,
+                 ts.price,
+                 ts.starts_on as "startsOn",
+                 ts.ends_on as "endsOn",
+                 ts.renewals,
+                 ts.teacher_id as "teacherId",
+                 coalesce(nullif(tp.full_name, ''), tp.username, 'معلم') as "teacherName",
+                 (ts.status = 'active' and (ts.ends_on is null or ts.ends_on >= current_date)) as "canChat"
+          from public.teacher_subscriptions ts
+          join public.profiles tp on tp.id = ts.teacher_id
+          where ts.student_id = v_uid
+        ) x
+      ), '[]'::jsonb)
+    );
+  end if;
+
+  if v_role = 'parent' then
+    return jsonb_build_object(
+      'role', 'parent',
+      'spent', coalesce((
+        select sum(pm.amount) from public.payments pm
+        join public.parent_links pl on pl.student_id = pm.student_id
+        where pl.parent_id = v_uid and pl.status = 'approved' and pm.status = 'confirmed'), 0),
+      'pending', coalesce((
+        select sum(pm.amount) from public.payments pm
+        join public.parent_links pl on pl.student_id = pm.student_id
+        where pl.parent_id = v_uid and pl.status = 'approved' and pm.status = 'submitted'), 0),
+      'children', coalesce((
+        select jsonb_agg(row_to_json(c) order by c."studentName")
+        from (
+          select sp.id as "studentId",
+                 coalesce(nullif(sp.full_name, ''), sp.username, 'طالب') as "studentName",
+                 coalesce((select sum(pm.amount) from public.payments pm
+                            where pm.student_id = sp.id and pm.status = 'confirmed'), 0) as "total",
+                 coalesce((select sum(pm.amount) from public.payments pm
+                            where pm.student_id = sp.id and pm.status = 'submitted'), 0) as "pending",
+                 coalesce((select count(*) from public.teacher_subscriptions ts
+                            where ts.student_id = sp.id and ts.status = 'active'), 0) as "activeSubs"
+          from public.profiles sp
+          join public.parent_links pl on pl.student_id = sp.id
+          where pl.parent_id = v_uid and pl.status = 'approved'
+        ) c
+      ), '[]'::jsonb)
+    );
+  end if;
+
+  return jsonb_build_object('role', coalesce(v_role, 'other'));
+end;
+$$;
+
+grant execute on function public.wallet_summary() to authenticated;
+
+-- 11) سجل الحركات: دفعات + تحويلات، لكل دور اللي يخصه -----------------------
+create or replace function public.wallet_ledger(p_filter text default 'all')
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid    uuid := auth.uid();
+  v_role   text;
+  v_filter text := lower(coalesce(nullif(btrim(p_filter), ''), 'all'));
+  v_out    jsonb;
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+  if v_filter not in ('all', 'paid', 'pending', 'rejected', 'payout') then
+    raise exception 'invalid_filter';
+  end if;
+
+  select role into v_role from public.profiles where id = v_uid;
+
+  with visible_payments as (
+    select pm.*
+    from public.payments pm
+    where case v_role
+            when 'manager' then true
+            when 'teacher' then pm.teacher_id = v_uid
+            when 'student' then pm.student_id = v_uid
+            when 'parent' then exists (
+              select 1 from public.parent_links pl
+              where pl.parent_id = v_uid and pl.student_id = pm.student_id and pl.status = 'approved')
+            else false
+          end
+  ),
+  events as (
+    select 'payment'::text as type,
+           case vp.status when 'confirmed' then 'paid' when 'rejected' then 'rejected' else 'pending' end as status,
+           vp.amount,
+           coalesce(vp.decided_at, vp.submitted_at) as ts,
+           vp.submitted_at as submitted_at,
+           vp.kind,
+           vp.reference,
+           vp.proof_path,
+           coalesce(vp.decision_note, vp.note) as note,
+           coalesce(nullif(st.full_name, ''), st.username, 'طالب') as student_name,
+           coalesce(nullif(te.full_name, ''), te.username, 'معلم') as teacher_name,
+           coalesce(nullif(ac.full_name, ''), ac.username) as actor_name
+    from visible_payments vp
+    join public.profiles st on st.id = vp.student_id
+    join public.profiles te on te.id = vp.teacher_id
+    left join public.profiles ac on ac.id = vp.decided_by
+
+    union all
+
+    select 'payout'::text,
+           'payout'::text,
+           po.amount,
+           po.created_at,
+           po.created_at,
+           null,
+           null,
+           null,
+           po.note,
+           null,
+           coalesce(nullif(t.full_name, ''), t.username, 'معلم'),
+           coalesce(nullif(ac.full_name, ''), ac.username)
+    from public.teacher_payouts po
+    join public.profiles t on t.id = po.teacher_id
+    left join public.profiles ac on ac.id = po.created_by
+    where v_role = 'manager' or (v_role = 'teacher' and po.teacher_id = v_uid)
+  )
+  select coalesce(jsonb_agg(row_to_json(e) order by e.ts desc), '[]'::jsonb)
+    into v_out
+  from (
+    select e.* from events e
+    where v_filter = 'all' or e.status = v_filter
+    order by e.ts desc
+    limit 200
+  ) e;
+
+  return coalesce(v_out, '[]'::jsonb);
+end;
+$$;
+
+grant execute on function public.wallet_ledger(text) to authenticated;
+
+-- 12) ملف الطالب الشخصي (للمعلم اللي له علاقة بالطالب، المدير، ولي الأمر) ----
+create or replace function public.student_profile(p_student uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid       uuid := auth.uid();
+  v_role      text;
+  v_rel       text;
+  v_st        public.profiles;
+  v_classes   jsonb;
+  v_grade     text;
+  v_sub       jsonb := null;
+  v_pay       jsonb := null;
+  v_email     text := null;
+  v_phone     text := null;
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select * into v_st from public.profiles where id = p_student;
+  if v_st.id is null or v_st.role is distinct from 'student' then
+    raise exception 'student_not_found';
+  end if;
+
+  select role into v_role from public.profiles where id = v_uid;
+
+  if public.is_manager() then
+    v_rel := 'manager';
+  elsif v_uid = p_student then
+    v_rel := 'self';
+  elsif exists (
+    select 1 from public.class_members m
+    join public.classes c on c.id = m.class_id
+    where m.student_id = p_student and c.teacher_id = v_uid
+  ) or exists (
+    select 1 from public.subscription_requests sr
+    where sr.student_id = p_student and sr.teacher_id = v_uid
+  ) or exists (
+    select 1 from public.teacher_subscriptions ts
+    where ts.student_id = p_student and ts.teacher_id = v_uid
+  ) then
+    v_rel := 'teacher';
+  elsif exists (
+    select 1 from public.parent_links pl
+    where pl.parent_id = v_uid and pl.student_id = p_student and pl.status = 'approved'
+  ) then
+    v_rel := 'parent';
+  else
+    raise exception 'not_allowed';
+  end if;
+
+  -- الفصول: المعلم يشوف الفصول المشتركة بينه وبين الطالب بس
+  select coalesce(jsonb_agg(row_to_json(c) order by c."name"), '[]'::jsonb),
+         coalesce(string_agg(distinct nullif(c."gradeLevel", ''), ' · '), '')
+    into v_classes, v_grade
+  from (
+    select cl.id,
+           cl.name,
+           coalesce(cl.grade_level, '') as "gradeLevel",
+           (select min(m.joined_at) from public.class_members m
+             where m.class_id = cl.id and m.student_id = p_student) as "joinedAt",
+           coalesce(nullif(t.full_name, ''), t.username, 'معلم') as "teacherName"
+    from public.class_members m
+    join public.classes cl on cl.id = m.class_id
+    join public.profiles t on t.id = cl.teacher_id
+    where m.student_id = p_student
+      and (v_rel <> 'teacher' or cl.teacher_id = v_uid)
+  ) c;
+
+  if v_rel in ('manager', 'self', 'parent') then
+    v_email := v_st.email;
+  end if;
+  if v_rel in ('manager', 'self', 'parent', 'teacher') then
+    v_phone := nullif(btrim(coalesce(v_st.phone, '')), '');
+  end if;
+
+  if v_rel = 'teacher' then
+    select jsonb_build_object(
+             'status', ts.status,
+             'kind', ts.kind,
+             'price', ts.price,
+             'startsOn', ts.starts_on,
+             'endsOn', ts.ends_on,
+             'renewals', ts.renewals,
+             'canChat', (ts.status = 'active' and (ts.ends_on is null or ts.ends_on >= current_date))
+           )
+      into v_sub
+      from public.teacher_subscriptions ts
+     where ts.teacher_id = v_uid and ts.student_id = p_student
+     limit 1;
+
+    select jsonb_build_object(
+             'count', count(*),
+             'confirmed', coalesce(sum(case when pm.status = 'confirmed' then pm.amount else 0 end), 0),
+             'pending', coalesce(sum(case when pm.status = 'submitted' then pm.amount else 0 end), 0),
+             'lastAt', max(pm.submitted_at)
+           )
+      into v_pay
+      from public.payments pm
+     where pm.teacher_id = v_uid and pm.student_id = p_student;
+  elsif v_rel in ('manager', 'parent', 'self') then
+    select jsonb_build_object(
+             'count', count(*),
+             'confirmed', coalesce(sum(case when pm.status = 'confirmed' then pm.amount else 0 end), 0),
+             'pending', coalesce(sum(case when pm.status = 'submitted' then pm.amount else 0 end), 0),
+             'lastAt', max(pm.submitted_at)
+           )
+      into v_pay
+      from public.payments pm
+     where pm.student_id = p_student;
+  end if;
+
+  return jsonb_build_object(
+    'relation', v_rel,
+    'id', v_st.id,
+    'fullName', coalesce(nullif(v_st.full_name, ''), v_st.username, 'طالب'),
+    'username', v_st.username,
+    'email', v_email,
+    'phone', v_phone,
+    'bio', coalesce(nullif(v_st.bio, ''), ''),
+    'photo', v_st.photo_url,
+    'joinedAt', v_st.created_at,
+    'gradeLevel', coalesce(v_grade, ''),
+    'status', v_st.status,
+    'classes', coalesce(v_classes, '[]'::jsonb),
+    'subscription', v_sub,
+    'payments', v_pay,
+    'activeSubs', coalesce((select count(*) from public.teacher_subscriptions ts
+                             where ts.student_id = p_student and ts.status = 'active'
+                               and (ts.ends_on is null or ts.ends_on >= current_date)), 0)
+  );
+end;
+$$;
+
+grant execute on function public.student_profile(uuid) to authenticated;
+
+-- 13) الاشتراك المجاني: مدة محددة زي المدفوع (مش مفتوح للأبد) -----------------
+create or replace function public.decide_subscription_request(p_request uuid, p_approve boolean default true, p_note text default null)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_req   public.subscription_requests;
+  v_label text;
+  v_days  integer;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select * into v_req from public.subscription_requests where id = p_request;
+  if v_req.id is null then
+    raise exception 'request_not_found';
+  end if;
+
+  if not (v_req.teacher_id = auth.uid() or public.is_manager()) then
+    raise exception 'not_your_request';
+  end if;
+
+  v_label := case when v_req.kind = 'content' then 'المحتوى' else 'الحصة' end;
+  v_days  := coalesce(nullif(v_req.days, 0), 30);
+
+  if coalesce(p_approve, true) then
+    if coalesce(v_req.price, 0) <= 0 then
+      -- مجاني: الاشتراك بيفتح على طول بعد الموافقة، وبنفس مدة الطلب
+      insert into public.teacher_subscriptions (teacher_id, student_id, kind, status, price, starts_on, ends_on, renewals)
+      values (v_req.teacher_id, v_req.student_id, v_req.kind, 'active', 0, current_date, current_date + v_days, 0)
+      on conflict (teacher_id, student_id, kind) do update
+         set status     = 'active',
+             price      = 0,
+             starts_on  = least(public.teacher_subscriptions.starts_on, current_date),
+             ends_on    = greatest(coalesce(public.teacher_subscriptions.ends_on, current_date), current_date) + v_days,
+             renewals   = public.teacher_subscriptions.renewals + 1,
+             updated_at = now();
+
+      update public.subscription_requests
+         set status = 'active', decided_at = now(), decided_by = auth.uid(), note = coalesce(p_note, note)
+       where id = p_request;
+
+      insert into public.notifications (recipient_id, sender_id, title, body, kind)
+      values (v_req.student_id, auth.uid(), 'تم قبول اشتراكك',
+              'اشتراك ' || v_label || ' اتفتح لمدة ' || v_days || ' يوم — الشات مع المعلم بقى متاح.', 'subscription');
+
+      return 'active';
+    end if;
+
+    update public.subscription_requests
+       set status = 'approved', decided_at = now(), decided_by = auth.uid(), note = coalesce(p_note, note)
+     where id = p_request;
+
+    insert into public.notifications (recipient_id, sender_id, title, body, kind)
+    values (v_req.student_id, auth.uid(), 'تم قبول طلب الاشتراك',
+            'حوّل ' || v_req.price || ' جنيه فودافون كاش وابعت صورة التحويل عشان يتفعّل اشتراك ' || v_label || '.', 'subscription');
+
+    return 'approved';
+  end if;
+
+  update public.subscription_requests
+     set status = 'rejected', decided_at = now(), decided_by = auth.uid(), note = coalesce(p_note, note)
+   where id = p_request;
+
+  insert into public.notifications (recipient_id, sender_id, title, body, kind)
+  values (v_req.student_id, auth.uid(), 'طلب الاشتراك اترفض',
+          'طلب اشتراك ' || v_label || ' اترفض.', 'subscription');
+
+  return 'rejected';
+end;
+$$;
+
+grant execute on function public.decide_subscription_request(uuid, boolean, text) to authenticated;
+
+-- 14) طلب الاشتراك: منع التكرار للنوع نفسه بس (المحتوى والحصة مستقلين) --------
+create or replace function public.request_subscription(p_teacher uuid, p_kind text default 'content', p_note text default null)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid   uuid := auth.uid();
+  v_role  public.user_role;
+  v_name  text;
+  v_tp    public.teacher_profiles;
+  v_price numeric := 0;
+  v_days  integer := 30;
+  v_kind  text := coalesce(nullif(p_kind, ''), 'content');
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select role, coalesce(nullif(full_name, ''), username) into v_role, v_name
+    from public.profiles where id = v_uid;
+
+  if v_role is distinct from 'student' then
+    raise exception 'not_a_student';
+  end if;
+
+  if v_kind not in ('content', 'session') then
+    raise exception 'invalid_kind';
+  end if;
+
+  if not exists (
+    select 1 from public.profiles p where p.id = p_teacher and p.role = 'teacher' and p.status = 'active'
+  ) then
+    raise exception 'teacher_not_found';
+  end if;
+
+  select * into v_tp from public.teacher_profiles where teacher_id = p_teacher;
+  if v_kind = 'content' then
+    v_price := coalesce(v_tp.content_price, 0);
+    v_days  := coalesce(v_tp.content_days, 30);
+  else
+    v_price := coalesce(v_tp.session_price, 0);
+    v_days  := 1;
+  end if;
+
+  -- الاشتراك الساري بيمنع طلب نفس النوع بس (المحتوى والحصة حاجتين مستقلتين)
+  if exists (
+    select 1 from public.teacher_subscriptions s
+    where s.teacher_id = p_teacher and s.student_id = v_uid
+      and s.kind = v_kind
+      and s.status = 'active' and (s.ends_on is null or s.ends_on >= current_date)
+  ) then
+    raise exception 'already_subscribed';
+  end if;
+
+  insert into public.subscription_requests (teacher_id, student_id, kind, price, days, status, note)
+  values (p_teacher, v_uid, v_kind, v_price, v_days, 'pending', nullif(btrim(coalesce(p_note, '')), ''))
+  on conflict (teacher_id, student_id, kind) do update
+     set price      = excluded.price,
+         days       = excluded.days,
+         status     = 'pending',
+         note       = excluded.note,
+         created_at = now(),
+         decided_at = null,
+         decided_by = null;
+
+  insert into public.notifications (recipient_id, sender_id, title, body, kind)
+  values (p_teacher, v_uid, 'طلب اشتراك جديد',
+          coalesce(v_name, 'طالب') || ' طلب اشتراك ' ||
+          case when v_kind = 'content' then 'المحتوى' else 'الحصة' end, 'subscription');
+
+  return 'pending';
+end;
+$$;
+
+grant execute on function public.request_subscription(uuid, text, text) to authenticated;
+
+-- إرجاع الإعداد الافتراضي بعد ما خلصنا
+set check_function_bodies = on;
+
+-- ---------------------------------------------------------------------------
+-- 12) المرحلة 6: طلبات سحب رصيد المعلم + متجر الكورسات
+--
+--  السحب: المعلم بيطلب سحب من المتاح (نصيبه − اللي اتحوّل − الطلبات المعلّقة)،
+--  والطلب بيفضل معلّق لحد ما المدير يوافق أو يرفض. الموافقة بتسجل تحويل فعلي،
+--  والرفض بيرجّع المبلغ للمتاح.
+--
+--  الكورسات: المعلم بينشئ كورس (سعر أو مجاني) ودروس، وينشره في متجر المنصة،
+--  والطالب بيشتريه بنفس مسار الدفع اليدوي (تحويل على محفظة المنصة + صورة)،
+--  والمدير هو اللي بيأكد، والنسبة بتتحسب وقت التأكيد زي الاشتراكات.
+-- ---------------------------------------------------------------------------
+set check_function_bodies = off;
+
+-- 1) جدول طلبات السحب -------------------------------------------------------
+create table if not exists public.teacher_withdrawals (
+  id           uuid primary key default gen_random_uuid(),
+  teacher_id   uuid not null references public.profiles (id) on delete cascade,
+  amount       numeric(10, 2) not null check (amount > 0),
+  wallet       text not null,
+  status       text not null default 'pending',
+  reference    text,
+  note         text,
+  requested_at timestamptz not null default now(),
+  decided_at   timestamptz,
+  decided_by   uuid references public.profiles (id) on delete set null
+);
+
+create index if not exists teacher_withdrawals_teacher_idx
+  on public.teacher_withdrawals (teacher_id, requested_at desc);
+create index if not exists teacher_withdrawals_status_idx
+  on public.teacher_withdrawals (status, requested_at desc);
+
+alter table public.teacher_payouts add column if not exists reference text;
+alter table public.teacher_payouts add column if not exists withdrawal_id uuid;
+
+do $$ begin
+  alter table public.teacher_payouts add constraint teacher_payouts_withdrawal_fk
+    foreign key (withdrawal_id) references public.teacher_withdrawals (id) on delete set null;
+exception when duplicate_object then null; end $$;
+
+alter table public.teacher_withdrawals enable row level security;
+
+drop policy if exists teacher_withdrawals_select on public.teacher_withdrawals;
+create policy teacher_withdrawals_select on public.teacher_withdrawals for select to authenticated
+  using (teacher_id = auth.uid() or public.is_manager());
+
+grant select on public.teacher_withdrawals to authenticated;
+
+-- 2) المتاح للمعلم: نصيبه − اللي اتحوّل − الطلبات المعلّقة -------------------
+create or replace function public.teacher_due(p_teacher uuid)
+returns numeric
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select coalesce((
+           select sum(coalesce(teacher_share, 0)) from public.payments
+            where teacher_id = p_teacher and status = 'confirmed'), 0)
+       - coalesce((select sum(amount) from public.teacher_payouts
+                    where teacher_id = p_teacher), 0)
+       - coalesce((select sum(amount) from public.teacher_withdrawals
+                    where teacher_id = p_teacher and status = 'pending'), 0);
+$$;
+
+grant execute on function public.teacher_due(uuid) to authenticated;
+
+-- 3) طلب سحب (المعلم) -------------------------------------------------------
+create or replace function public.request_withdrawal(p_amount numeric, p_wallet text)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid     uuid := auth.uid();
+  v_amount  numeric := round(coalesce(p_amount, 0), 2);
+  v_wallet  text := nullif(btrim(coalesce(p_wallet, '')), '');
+  v_due     numeric;
+  v_id      uuid;
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  if not exists (select 1 from public.profiles where id = v_uid and role = 'teacher') then
+    raise exception 'not_a_teacher';
+  end if;
+
+  if v_amount <= 0 then
+    raise exception 'invalid_amount';
+  end if;
+
+  if v_wallet is null then
+    raise exception 'wallet_required';
+  end if;
+
+  v_due := public.teacher_due(v_uid);
+  if v_amount > v_due then
+    raise exception 'amount_exceeds_due';
+  end if;
+
+  insert into public.teacher_withdrawals (teacher_id, amount, wallet)
+  values (v_uid, v_amount, v_wallet)
+  returning id into v_id;
+
+  insert into public.notifications (recipient_id, sender_id, title, body, kind)
+  select p.id, v_uid, 'طلب سحب جديد',
+         coalesce(nullif(pr.full_name, ''), pr.username, 'معلم') || ' طلب سحب ' || v_amount || ' جنيه.', 'withdrawal'
+    from public.profiles p
+    join public.profiles pr on pr.id = v_uid
+   where p.role = 'manager';
+
+  return v_id;
+end;
+$$;
+
+grant execute on function public.request_withdrawal(numeric, text) to authenticated;
+
+-- 4) قرار المدير على طلب السحب ---------------------------------------------
+create or replace function public.decide_withdrawal(p_id uuid, p_approve boolean default true, p_reference text default null)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_w    public.teacher_withdrawals;
+  v_ref  text := nullif(btrim(coalesce(p_reference, '')), '');
+begin
+  if not public.is_manager() then
+    raise exception 'manager_only';
+  end if;
+
+  select * into v_w from public.teacher_withdrawals where id = p_id;
+  if v_w.id is null then
+    raise exception 'withdrawal_not_found';
+  end if;
+  if v_w.status <> 'pending' then
+    raise exception 'already_decided';
+  end if;
+
+  if coalesce(p_approve, true) then
+    update public.teacher_withdrawals
+       set status = 'approved', decided_at = now(), decided_by = auth.uid(), reference = v_ref
+     where id = p_id;
+
+    insert into public.teacher_payouts (teacher_id, amount, note, reference, created_by, withdrawal_id)
+    values (v_w.teacher_id, v_w.amount,
+            'سحب بطلب المعلم على محفظة ' || v_w.wallet, v_ref, auth.uid(), p_id);
+
+    insert into public.notifications (recipient_id, sender_id, title, body, kind)
+    values (v_w.teacher_id, auth.uid(), 'تم تحويل طلب السحب',
+            'المنصة حوّلت لك ' || v_w.amount || ' جنيه على محفظتك.', 'payout');
+
+    return 'approved';
+  end if;
+
+  update public.teacher_withdrawals
+     set status = 'rejected', decided_at = now(), decided_by = auth.uid(), reference = v_ref
+   where id = p_id;
+
+  insert into public.notifications (recipient_id, sender_id, title, body, kind)
+  values (v_w.teacher_id, auth.uid(), 'طلب السحب اترفض',
+          'طلب سحب ' || v_w.amount || ' جنيه اترفض، والمبلغ رجع للمتاح عندك.', 'payout');
+
+  return 'rejected';
+end;
+$$;
+
+grant execute on function public.decide_withdrawal(uuid, boolean, text) to authenticated;
+
+-- 5) التحويل المباشر من المدير (بدون طلب) — بيستخدم نفس حساب المتاح ---------
+create or replace function public.record_teacher_payout(p_teacher uuid, p_note text default null)
+returns numeric
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_due numeric;
+begin
+  if not public.is_manager() then
+    raise exception 'not_allowed';
+  end if;
+
+  v_due := public.teacher_due(p_teacher);
+  if v_due <= 0 then
+    raise exception 'nothing_due';
+  end if;
+
+  insert into public.teacher_payouts (teacher_id, amount, note, created_by)
+  values (p_teacher, v_due, nullif(btrim(coalesce(p_note, '')), ''), auth.uid());
+
+  insert into public.notifications (recipient_id, sender_id, title, body, kind)
+  values (p_teacher, auth.uid(), 'اتحوّل لك مستحقاتك',
+          'المنصة حوّلت لك ' || v_due || ' جنيه.', 'payout');
+
+  return v_due;
+end;
+$$;
+
+grant execute on function public.record_teacher_payout(uuid, text) to authenticated;
+
+-- 6) لوحة السحوبات للمدير ---------------------------------------------------
+create or replace function public.manager_withdrawals_board()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if not public.is_manager() then
+    raise exception 'not_allowed';
+  end if;
+
+  return jsonb_build_object(
+    'pending', coalesce((
+      select jsonb_agg(row_to_json(x) order by x."requestedAt")
+      from (
+        select w.id, w.amount, w.wallet, w.status, w.reference, w.note,
+               w.requested_at as "requestedAt",
+               w.teacher_id as "teacherId",
+               coalesce(nullif(p.full_name, ''), p.username, 'معلم') as "teacherName",
+               public.teacher_due(w.teacher_id) as "teacherDue"
+        from public.teacher_withdrawals w
+        join public.profiles p on p.id = w.teacher_id
+        where w.status = 'pending'
+      ) x
+    ), '[]'::jsonb),
+    'history', coalesce((
+      select jsonb_agg(row_to_json(y) order by y."requestedAt" desc)
+      from (
+        select w.id, w.amount, w.wallet, w.status, w.reference,
+               w.requested_at as "requestedAt", w.decided_at as "decidedAt",
+               coalesce(nullif(p.full_name, ''), p.username, 'معلم') as "teacherName",
+               coalesce(nullif(m.full_name, ''), m.username) as "decidedByName"
+        from public.teacher_withdrawals w
+        join public.profiles p on p.id = w.teacher_id
+        left join public.profiles m on m.id = w.decided_by
+        where w.status <> 'pending'
+        limit 40
+      ) y
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+grant execute on function public.manager_withdrawals_board() to authenticated;
+
+-- 7) سحوبات المعلم (لتاب مستحقاتي) -----------------------------------------
+create or replace function public.teacher_withdrawals()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  return jsonb_build_object(
+    'available', public.teacher_due(v_uid),
+    'requests', coalesce((
+      select jsonb_agg(row_to_json(x) order by x."requestedAt" desc)
+      from (
+        select w.id, w.amount, w.wallet, w.status, w.reference, w.note,
+               w.requested_at as "requestedAt", w.decided_at as "decidedAt"
+        from public.teacher_withdrawals w
+        where w.teacher_id = v_uid
+        limit 30
+      ) x
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+grant execute on function public.teacher_withdrawals() to authenticated;
+
+
+-- 8) حساب المستحق بقى على أساس سجل التحويلات + السحوبات المعلّقة -------------
+--    (بدل ما نعلّم الدفعات نفسها، عشان السحب ممكن يكون جزء من المستحق)
+create or replace function public.teacher_commission_summary()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  return jsonb_build_object(
+    'pct', coalesce((select platform_commission_pct from public.platform_settings where id = true), 20),
+    'total', coalesce((select sum(amount) from public.payments
+                        where teacher_id = v_uid and status = 'confirmed'), 0),
+    'platform', coalesce((select sum(coalesce(platform_share, 0)) from public.payments
+                           where teacher_id = v_uid and status = 'confirmed'), 0),
+    'share', coalesce((select sum(coalesce(teacher_share, 0)) from public.payments
+                        where teacher_id = v_uid and status = 'confirmed'), 0),
+    'paidOut', coalesce((select sum(amount) from public.teacher_payouts
+                          where teacher_id = v_uid), 0),
+    'due', public.teacher_due(v_uid),
+    'pendingWithdrawals', coalesce((select sum(amount) from public.teacher_withdrawals
+                                     where teacher_id = v_uid and status = 'pending'), 0),
+    'students', coalesce((select count(distinct student_id) from public.teacher_subscriptions
+                           where teacher_id = v_uid), 0),
+    'activeSubs', coalesce((select count(*) from public.teacher_subscriptions
+                             where teacher_id = v_uid and status = 'active'), 0),
+    'payments', coalesce((
+      select jsonb_agg(row_to_json(x) order by x."submittedAt" desc)
+      from (
+        select pm.id, pm.kind, pm.amount, pm.status,
+               pm.student_id as "studentId",
+               pm.platform_pct as "platformPct",
+               pm.platform_share as "platformShare",
+               pm.teacher_share as "teacherShare",
+               (pm.payout_id is not null) as "paidOut",
+               pm.submitted_at as "submittedAt",
+               coalesce(nullif(sp.full_name, ''), sp.username, 'طالب') as "studentName"
+        from public.payments pm
+        join public.profiles sp on sp.id = pm.student_id
+        where pm.teacher_id = v_uid
+        limit 30
+      ) x
+    ), '[]'::jsonb),
+    'payouts', coalesce((
+      select jsonb_agg(row_to_json(y) order by y."createdAt" desc)
+      from (
+        select po.id, po.amount, po.note, po.created_at as "createdAt"
+        from public.teacher_payouts po
+        where po.teacher_id = v_uid
+        limit 20
+      ) y
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+create or replace function public.manager_commission_board()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_pct    numeric;
+  v_wallet text;
+begin
+  if not public.is_manager() then
+    raise exception 'not_allowed';
+  end if;
+
+  select coalesce(platform_commission_pct, 20),
+         coalesce(nullif(btrim(platform_wallet), ''), '01063089918')
+    into v_pct, v_wallet
+    from public.platform_settings where id = true;
+
+  return jsonb_build_object(
+    'pct', coalesce(v_pct, 20),
+    'wallet', coalesce(v_wallet, '01063089918'),
+    'totals', jsonb_build_object(
+      'confirmed', coalesce((select sum(amount) from public.payments where status = 'confirmed'), 0),
+      'platform', coalesce((select sum(coalesce(platform_share, 0)) from public.payments where status = 'confirmed'), 0),
+      'teachers', coalesce((select sum(coalesce(teacher_share, 0)) from public.payments where status = 'confirmed'), 0),
+      'paidOut', coalesce((select sum(amount) from public.teacher_payouts), 0),
+      'due', coalesce((select sum(public.teacher_due(p.id)) from public.profiles p
+                        where p.role = 'teacher'), 0),
+      'pendingWithdrawals', coalesce((select sum(amount) from public.teacher_withdrawals
+                                       where status = 'pending'), 0),
+      'withdrawalsCount', coalesce((select count(*) from public.teacher_withdrawals
+                                     where status = 'pending'), 0)
+    ),
+    'teachers', coalesce((
+      select jsonb_agg(row_to_json(x) order by x."due" desc, x."teacherName")
+      from (
+        select p.id as "teacherId",
+               coalesce(nullif(p.full_name, ''), p.username, 'معلم') as "teacherName",
+               coalesce((select count(*) from public.teacher_subscriptions ts
+                          where ts.teacher_id = p.id and ts.status = 'active'), 0) as "activeSubs",
+               coalesce((select sum(pay.amount) from public.payments pay
+                          where pay.teacher_id = p.id and pay.status = 'confirmed'), 0) as "total",
+               coalesce((select sum(coalesce(pay.teacher_share, 0)) from public.payments pay
+                          where pay.teacher_id = p.id and pay.status = 'confirmed'), 0) as "share",
+               coalesce((select sum(pay.platform_share) from public.payments pay
+                          where pay.teacher_id = p.id and pay.status = 'confirmed'), 0) as "platform",
+               coalesce((select sum(po.amount) from public.teacher_payouts po
+                          where po.teacher_id = p.id), 0) as "paidOut",
+               public.teacher_due(p.id) as "due"
+        from public.profiles p
+        where p.role = 'teacher'
+      ) x
+    ), '[]'::jsonb),
+    'pending', coalesce((
+      select jsonb_agg(row_to_json(y) order by y."submittedAt" desc)
+      from (
+        select pm.id, pm.kind, pm.amount, pm.reference, pm.proof_path as "proofPath", pm.note,
+               pm.submitted_at as "submittedAt",
+               pm.student_id as "studentId",
+               coalesce(nullif(st.full_name, ''), st.username, 'طالب') as "studentName",
+               pm.teacher_id as "teacherId",
+               coalesce(nullif(te.full_name, ''), te.username, 'معلم') as "teacherName"
+        from public.payments pm
+        join public.profiles st on st.id = pm.student_id
+        join public.profiles te on te.id = pm.teacher_id
+        where pm.status = 'submitted'
+      ) y
+    ), '[]'::jsonb),
+    'payouts', coalesce((
+      select jsonb_agg(row_to_json(z) order by z."createdAt" desc)
+      from (
+        select po.id, po.amount, po.note, po.created_at as "createdAt",
+               po.teacher_id as "teacherId",
+               coalesce(nullif(t.full_name, ''), t.username, 'معلم') as "teacherName"
+        from public.teacher_payouts po
+        join public.profiles t on t.id = po.teacher_id
+        limit 20
+      ) z
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+create or replace function public.teacher_subscription_board()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid    uuid := auth.uid();
+  v_pct    numeric;
+  v_total  numeric;
+  v_share  numeric;
+  v_plat   numeric;
+  v_paid   numeric;
+begin
+  perform public.expire_subscriptions();
+
+  select coalesce(platform_commission_pct, 20) into v_pct
+    from public.platform_settings where id = true;
+  v_pct := coalesce(v_pct, 20);
+
+  select coalesce(sum(amount), 0),
+         coalesce(sum(coalesce(teacher_share, 0)), 0),
+         coalesce(sum(coalesce(platform_share, 0)), 0)
+    into v_total, v_share, v_plat
+    from public.payments where teacher_id = v_uid and status = 'confirmed';
+
+  select coalesce(sum(amount), 0) into v_paid
+    from public.teacher_payouts where teacher_id = v_uid;
+
+  return jsonb_build_object(
+    'requests', coalesce((
+      select jsonb_agg(row_to_json(r) order by r."createdAt" desc)
+      from (
+        select sr.id, sr.kind, sr.status, sr.price, sr.days, sr.note,
+               sr.created_at as "createdAt",
+               sr.student_id as "studentId",
+               coalesce(nullif(sp.full_name, ''), sp.username, 'طالب') as "studentName",
+               coalesce(sp.username, '') as username,
+               coalesce(sp.email, '') as email
+        from public.subscription_requests sr
+        join public.profiles sp on sp.id = sr.student_id
+        where sr.teacher_id = v_uid
+      ) r
+    ), '[]'::jsonb),
+    'payments', coalesce((
+      select jsonb_agg(row_to_json(pay) order by pay."submittedAt" desc)
+      from (
+        select pm.id, pm.kind, pm.amount, pm.status, pm.reference, pm.proof_path as "proofPath",
+               pm.note, pm.submitted_at as "submittedAt", pm.decided_at as "decidedAt",
+               pm.decision_note as "decisionNote",
+               pm.platform_pct as "platformPct", pm.platform_share as "platformShare",
+               pm.teacher_share as "teacherShare", (pm.payout_id is not null) as "paidOut",
+               pm.student_id as "studentId",
+               coalesce(nullif(sp.full_name, ''), sp.username, 'طالب') as "studentName"
+        from public.payments pm
+        join public.profiles sp on sp.id = pm.student_id
+        where pm.teacher_id = v_uid
+      ) pay
+    ), '[]'::jsonb),
+    'subscribers', coalesce((
+      select jsonb_agg(row_to_json(s) order by s."endsOn" desc nulls first)
+      from (
+        select ts.id, ts.kind, ts.status, ts.price, ts.starts_on as "startsOn", ts.ends_on as "endsOn",
+               ts.renewals, ts.student_id as "studentId",
+               coalesce(nullif(sp.full_name, ''), sp.username, 'طالب') as "studentName",
+               (ts.status = 'active' and (ts.ends_on is null or ts.ends_on >= current_date)) as "canChat"
+        from public.teacher_subscriptions ts
+        join public.profiles sp on sp.id = ts.student_id
+        where ts.teacher_id = v_uid
+      ) s
+    ), '[]'::jsonb),
+    'revenue', jsonb_build_object(
+      'confirmed', v_total,
+      'teacherShare', v_share,
+      'platformShare', v_plat,
+      'paidOut', v_paid,
+      'due', public.teacher_due(v_uid),
+      'platformPct', v_pct,
+      'commissionMode', 'percent',
+      'teacherPct', 100 - v_pct
+    )
+  );
+end;
+$$;
+
+create or replace function public.wallet_summary()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid    uuid := auth.uid();
+  v_role   text;
+  v_pct    numeric := 20;
+  v_wallet text := '01063089918';
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select coalesce(platform_commission_pct, 20),
+         coalesce(nullif(btrim(platform_wallet), ''), '01063089918')
+    into v_pct, v_wallet
+    from public.platform_settings where id = true;
+  v_pct := coalesce(v_pct, 20);
+  v_wallet := coalesce(v_wallet, '01063089918');
+
+  select role into v_role from public.profiles where id = v_uid;
+
+  if v_role = 'manager' then
+    return jsonb_build_object(
+      'role', 'manager',
+      'pct', v_pct,
+      'wallet', v_wallet,
+      'totals', jsonb_build_object(
+        'confirmed', coalesce((select sum(amount) from public.payments where status = 'confirmed'), 0),
+        'platform', coalesce((select sum(coalesce(platform_share, 0)) from public.payments where status = 'confirmed'), 0),
+        'teachers', coalesce((select sum(coalesce(teacher_share, 0)) from public.payments where status = 'confirmed'), 0),
+        'paidOut', coalesce((select sum(amount) from public.teacher_payouts), 0),
+        'due', coalesce((select sum(public.teacher_due(p.id)) from public.profiles p
+                          where p.role = 'teacher'), 0),
+        'pendingWithdrawals', coalesce((select sum(amount) from public.teacher_withdrawals
+                                         where status = 'pending'), 0),
+        'pending', coalesce((select sum(amount) from public.payments where status = 'submitted'), 0),
+        'pendingCount', coalesce((select count(*) from public.payments where status = 'submitted'), 0),
+        'teachersCount', coalesce((select count(*) from public.profiles where role = 'teacher'), 0)
+      )
+    );
+  end if;
+
+  if v_role = 'teacher' then
+    return jsonb_build_object(
+      'role', 'teacher',
+      'pct', v_pct,
+      'total', coalesce((select sum(amount) from public.payments
+                          where teacher_id = v_uid and status = 'confirmed'), 0),
+      'platform', coalesce((select sum(coalesce(platform_share, 0)) from public.payments
+                             where teacher_id = v_uid and status = 'confirmed'), 0),
+      'share', coalesce((select sum(coalesce(teacher_share, 0)) from public.payments
+                          where teacher_id = v_uid and status = 'confirmed'), 0),
+      'paidOut', coalesce((select sum(amount) from public.teacher_payouts
+                            where teacher_id = v_uid), 0),
+      'due', public.teacher_due(v_uid),
+      'pendingWithdrawals', coalesce((select sum(amount) from public.teacher_withdrawals
+                                       where teacher_id = v_uid and status = 'pending'), 0),
+      'pending', coalesce((select sum(amount) from public.payments
+                            where teacher_id = v_uid and status = 'submitted'), 0),
+      'students', coalesce((select count(distinct student_id) from public.teacher_subscriptions
+                             where teacher_id = v_uid), 0),
+      'activeSubs', coalesce((select count(*) from public.teacher_subscriptions
+                               where teacher_id = v_uid and status = 'active'), 0)
+    );
+  end if;
+
+  if v_role = 'student' then
+    return jsonb_build_object(
+      'role', 'student',
+      'paid', coalesce((select sum(amount) from public.payments
+                         where student_id = v_uid and status = 'confirmed'), 0),
+      'pending', coalesce((select sum(amount) from public.payments
+                            where student_id = v_uid and status = 'submitted'), 0),
+      'rejected', coalesce((select count(*) from public.payments
+                             where student_id = v_uid and status = 'rejected'), 0),
+      'subs', coalesce((
+        select jsonb_agg(row_to_json(x) order by x."teacherName")
+        from (
+          select ts.id,
+                 ts.kind,
+                 ts.status,
+                 ts.price,
+                 ts.starts_on as "startsOn",
+                 ts.ends_on as "endsOn",
+                 ts.renewals,
+                 ts.teacher_id as "teacherId",
+                 coalesce(nullif(tp.full_name, ''), tp.username, 'معلم') as "teacherName",
+                 (ts.status = 'active' and (ts.ends_on is null or ts.ends_on >= current_date)) as "canChat"
+          from public.teacher_subscriptions ts
+          join public.profiles tp on tp.id = ts.teacher_id
+          where ts.student_id = v_uid
+        ) x
+      ), '[]'::jsonb)
+    );
+  end if;
+
+  if v_role = 'parent' then
+    return jsonb_build_object(
+      'role', 'parent',
+      'spent', coalesce((
+        select sum(pm.amount) from public.payments pm
+        join public.parent_links pl on pl.student_id = pm.student_id
+        where pl.parent_id = v_uid and pl.status = 'approved' and pm.status = 'confirmed'), 0),
+      'pending', coalesce((
+        select sum(pm.amount) from public.payments pm
+        join public.parent_links pl on pl.student_id = pm.student_id
+        where pl.parent_id = v_uid and pl.status = 'approved' and pm.status = 'submitted'), 0),
+      'children', coalesce((
+        select jsonb_agg(row_to_json(c) order by c."studentName")
+        from (
+          select sp.id as "studentId",
+                 coalesce(nullif(sp.full_name, ''), sp.username, 'طالب') as "studentName",
+                 coalesce((select sum(pm.amount) from public.payments pm
+                            where pm.student_id = sp.id and pm.status = 'confirmed'), 0) as "total",
+                 coalesce((select sum(pm.amount) from public.payments pm
+                            where pm.student_id = sp.id and pm.status = 'submitted'), 0) as "pending",
+                 coalesce((select count(*) from public.teacher_subscriptions ts
+                            where ts.student_id = sp.id and ts.status = 'active'), 0) as "activeSubs"
+          from public.profiles sp
+          join public.parent_links pl on pl.student_id = sp.id
+          where pl.parent_id = v_uid and pl.status = 'approved'
+        ) c
+      ), '[]'::jsonb)
+    );
+  end if;
+
+  return jsonb_build_object('role', coalesce(v_role, 'other'));
+end;
+$$;
+
+-- 9) سجل الحركات: يضيف طلبات السحب ------------------------------------------
+create or replace function public.wallet_ledger(p_filter text default 'all')
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid    uuid := auth.uid();
+  v_role   text;
+  v_filter text := lower(coalesce(nullif(btrim(p_filter), ''), 'all'));
+  v_out    jsonb;
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+  if v_filter not in ('all', 'paid', 'pending', 'rejected', 'payout', 'withdrawal') then
+    raise exception 'invalid_filter';
+  end if;
+
+  select role into v_role from public.profiles where id = v_uid;
+
+  with visible_payments as (
+    select pm.*
+    from public.payments pm
+    where case v_role
+            when 'manager' then true
+            when 'teacher' then pm.teacher_id = v_uid
+            when 'student' then pm.student_id = v_uid
+            when 'parent' then exists (
+              select 1 from public.parent_links pl
+              where pl.parent_id = v_uid and pl.student_id = pm.student_id and pl.status = 'approved')
+            else false
+          end
+  ),
+  events as (
+    select 'payment'::text as type,
+           case vp.status when 'confirmed' then 'paid' when 'rejected' then 'rejected' else 'pending' end as status,
+           vp.amount,
+           coalesce(vp.decided_at, vp.submitted_at) as ts,
+           vp.submitted_at as submitted_at,
+           vp.kind,
+           vp.reference,
+           vp.proof_path,
+           coalesce(vp.decision_note, vp.note) as note,
+           coalesce(nullif(st.full_name, ''), st.username, 'طالب') as student_name,
+           coalesce(nullif(te.full_name, ''), te.username, 'معلم') as teacher_name,
+           coalesce(nullif(ac.full_name, ''), ac.username) as actor_name
+    from visible_payments vp
+    join public.profiles st on st.id = vp.student_id
+    join public.profiles te on te.id = vp.teacher_id
+    left join public.profiles ac on ac.id = vp.decided_by
+
+    union all
+
+    select 'payout'::text, 'payout'::text, po.amount, po.created_at, po.created_at,
+           null, po.reference, null, po.note, null,
+           coalesce(nullif(t.full_name, ''), t.username, 'معلم'),
+           coalesce(nullif(ac.full_name, ''), ac.username)
+    from public.teacher_payouts po
+    join public.profiles t on t.id = po.teacher_id
+    left join public.profiles ac on ac.id = po.created_by
+    where v_role = 'manager' or (v_role = 'teacher' and po.teacher_id = v_uid)
+
+    union all
+
+    select 'withdrawal'::text,
+           case w.status when 'approved' then 'payout' when 'rejected' then 'rejected' else 'pending' end,
+           w.amount, coalesce(w.decided_at, w.requested_at), w.requested_at,
+           'withdrawal', w.wallet, null, w.note, null,
+           coalesce(nullif(t.full_name, ''), t.username, 'معلم'),
+           coalesce(nullif(ac.full_name, ''), ac.username)
+    from public.teacher_withdrawals w
+    join public.profiles t on t.id = w.teacher_id
+    left join public.profiles ac on ac.id = w.decided_by
+    where v_role = 'manager' or (v_role = 'teacher' and w.teacher_id = v_uid)
+  )
+  select coalesce(jsonb_agg(row_to_json(e) order by e.ts desc), '[]'::jsonb)
+    into v_out
+  from (
+    select e.* from events e
+    where v_filter = 'all'
+       or (v_filter = 'withdrawal' and e.type = 'withdrawal')
+       or (v_filter <> 'withdrawal' and e.status = v_filter)
+    order by e.ts desc
+    limit 200
+  ) e;
+
+  return coalesce(v_out, '[]'::jsonb);
+end;
+$$;
+
+grant execute on function public.wallet_ledger(text) to authenticated;
+
+
+-- 10) متجر الكورسات: الجداول ------------------------------------------------
+-- نوع الدفعة بقى يقبل 'course' كمان
+alter table public.payments drop constraint if exists payments_kind_chk;
+alter table public.payments add constraint payments_kind_chk
+  check (kind in ('content', 'session', 'course'));
+
+create table if not exists public.courses (
+  id           uuid primary key default gen_random_uuid(),
+  teacher_id   uuid not null references public.profiles (id) on delete cascade,
+  title        text not null,
+  description  text,
+  cover_path   text,
+  price        numeric(10, 2) not null default 0,
+  is_published boolean not null default false,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+
+create index if not exists courses_teacher_idx on public.courses (teacher_id, created_at desc);
+create index if not exists courses_published_idx on public.courses (is_published, created_at desc);
+
+create table if not exists public.course_lessons (
+  id         uuid primary key default gen_random_uuid(),
+  course_id  uuid not null references public.courses (id) on delete cascade,
+  title      text not null,
+  content    text,
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists course_lessons_course_idx on public.course_lessons (course_id, sort_order);
+
+create table if not exists public.course_enrollments (
+  course_id  uuid not null references public.courses (id) on delete cascade,
+  student_id uuid not null references public.profiles (id) on delete cascade,
+  purchase_id uuid references public.payments (id) on delete set null,
+  granted_at timestamptz not null default now(),
+  primary key (course_id, student_id)
+);
+
+alter table public.payments add column if not exists course_id uuid;
+
+do $$ begin
+  alter table public.payments add constraint payments_course_fk
+    foreign key (course_id) references public.courses (id) on delete set null;
+exception when duplicate_object then null; end $$;
+
+create index if not exists payments_course_idx on public.payments (course_id);
+
+-- الصلاحيات ---------------------------------------------------------------
+alter table public.courses enable row level security;
+alter table public.course_lessons enable row level security;
+alter table public.course_enrollments enable row level security;
+
+drop policy if exists courses_select on public.courses;
+create policy courses_select on public.courses for select to authenticated
+  using (is_published or teacher_id = auth.uid() or public.is_manager());
+
+drop policy if exists courses_insert on public.courses;
+create policy courses_insert on public.courses for insert to authenticated
+  with check (teacher_id = auth.uid() and public.is_teacher_user(auth.uid()));
+
+drop policy if exists courses_update on public.courses;
+create policy courses_update on public.courses for update to authenticated
+  using (teacher_id = auth.uid() or public.is_manager());
+
+drop policy if exists courses_delete on public.courses;
+create policy courses_delete on public.courses for delete to authenticated
+  using (teacher_id = auth.uid() or public.is_manager());
+
+drop policy if exists course_lessons_select on public.course_lessons;
+create policy course_lessons_select on public.course_lessons for select to authenticated
+  using (
+    exists (select 1 from public.courses c where c.id = course_id and c.teacher_id = auth.uid())
+    or public.is_manager()
+    or exists (select 1 from public.course_enrollments e
+                where e.course_id = course_lessons.course_id and e.student_id = auth.uid())
+  );
+
+drop policy if exists course_lessons_write on public.course_lessons;
+create policy course_lessons_write on public.course_lessons for all to authenticated
+  using (exists (select 1 from public.courses c where c.id = course_id and c.teacher_id = auth.uid()))
+  with check (exists (select 1 from public.courses c where c.id = course_id and c.teacher_id = auth.uid()));
+
+drop policy if exists course_enrollments_select on public.course_enrollments;
+create policy course_enrollments_select on public.course_enrollments for select to authenticated
+  using (
+    student_id = auth.uid()
+    or public.is_manager()
+    or exists (select 1 from public.courses c where c.id = course_id and c.teacher_id = auth.uid())
+  );
+
+grant select on public.courses to authenticated;
+grant insert, update, delete on public.courses to authenticated;
+grant select, insert, update, delete on public.course_lessons to authenticated;
+grant select on public.course_enrollments to authenticated;
+
+-- 11) إنشاء/تعديل كورس (المعلم) --------------------------------------------
+create or replace function public.save_course(
+  p_id uuid default null,
+  p_title text default null,
+  p_description text default null,
+  p_price numeric default 0,
+  p_published boolean default false,
+  p_cover_path text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid   uuid := auth.uid();
+  v_title text := nullif(btrim(coalesce(p_title, '')), '');
+  v_price numeric := round(greatest(coalesce(p_price, 0), 0), 2);
+  v_id    uuid;
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+  if not exists (select 1 from public.profiles where id = v_uid and role = 'teacher') then
+    raise exception 'not_a_teacher';
+  end if;
+  if v_title is null then
+    raise exception 'title_required';
+  end if;
+
+  if p_id is null then
+    insert into public.courses (teacher_id, title, description, cover_path, price, is_published)
+    values (v_uid, v_title, nullif(btrim(coalesce(p_description, '')), ''),
+            nullif(btrim(coalesce(p_cover_path, '')), ''), v_price, coalesce(p_published, false))
+    returning id into v_id;
+    return v_id;
+  end if;
+
+  update public.courses
+     set title = v_title,
+         description = nullif(btrim(coalesce(p_description, '')), ''),
+         cover_path = nullif(btrim(coalesce(p_cover_path, '')), ''),
+         price = v_price,
+         is_published = coalesce(p_published, is_published),
+         updated_at = now()
+   where id = p_id and teacher_id = v_uid
+   returning id into v_id;
+
+  if v_id is null then
+    raise exception 'course_not_found';
+  end if;
+
+  return v_id;
+end;
+$$;
+
+grant execute on function public.save_course(uuid, text, text, numeric, boolean, text) to authenticated;
+
+create or replace function public.delete_course(p_id uuid)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if not exists (select 1 from public.courses where id = p_id and teacher_id = auth.uid()) then
+    raise exception 'course_not_found';
+  end if;
+  delete from public.courses where id = p_id and teacher_id = auth.uid();
+  return 'deleted';
+end;
+$$;
+
+grant execute on function public.delete_course(uuid) to authenticated;
+
+-- 12) دروس الكورس -----------------------------------------------------------
+create or replace function public.save_course_lesson(
+  p_id uuid default null,
+  p_course uuid default null,
+  p_title text default null,
+  p_content text default null,
+  p_order integer default 0
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_title text := nullif(btrim(coalesce(p_title, '')), '');
+  v_id    uuid;
+begin
+  if v_title is null then
+    raise exception 'title_required';
+  end if;
+
+  if p_id is null then
+    if not exists (select 1 from public.courses where id = p_course and teacher_id = auth.uid()) then
+      raise exception 'course_not_found';
+    end if;
+    insert into public.course_lessons (course_id, title, content, sort_order)
+    values (p_course, v_title, nullif(btrim(coalesce(p_content, '')), ''), coalesce(p_order, 0))
+    returning id into v_id;
+    return v_id;
+  end if;
+
+  update public.course_lessons l
+     set title = v_title,
+         content = nullif(btrim(coalesce(p_content, '')), ''),
+         sort_order = coalesce(p_order, l.sort_order)
+   where l.id = p_id
+     and exists (select 1 from public.courses c where c.id = l.course_id and c.teacher_id = auth.uid())
+   returning l.id into v_id;
+
+  if v_id is null then
+    raise exception 'lesson_not_found';
+  end if;
+  return v_id;
+end;
+$$;
+
+grant execute on function public.save_course_lesson(uuid, uuid, text, text, integer) to authenticated;
+
+create or replace function public.delete_course_lesson(p_id uuid)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  delete from public.course_lessons l
+   where l.id = p_id
+     and exists (select 1 from public.courses c where c.id = l.course_id and c.teacher_id = auth.uid());
+  return 'deleted';
+end;
+$$;
+
+grant execute on function public.delete_course_lesson(uuid) to authenticated;
+
+-- 13) كورسات المعلم + مبيعاته ----------------------------------------------
+create or replace function public.teacher_courses()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  return coalesce((
+    select jsonb_agg(row_to_json(x) order by x."createdAt" desc)
+    from (
+      select c.id, c.title, coalesce(c.description, '') as description,
+             coalesce(c.cover_path, '') as "coverPath",
+             c.price, c.is_published as "isPublished",
+             c.created_at as "createdAt",
+             (select count(*) from public.course_lessons l where l.course_id = c.id) as "lessonsCount",
+             (select count(*) from public.course_enrollments e where e.course_id = c.id) as "students",
+             coalesce((select sum(pm.amount) from public.payments pm
+                        where pm.course_id = c.id and pm.status = 'confirmed'), 0) as "sales",
+             coalesce((select sum(coalesce(pm.teacher_share, 0)) from public.payments pm
+                        where pm.course_id = c.id and pm.status = 'confirmed'), 0) as "earnings",
+             coalesce((select count(*) from public.payments pm
+                        where pm.course_id = c.id and pm.status = 'submitted'), 0) as "pendingPurchases"
+      from public.courses c
+      where c.teacher_id = v_uid
+    ) x
+  ), '[]'::jsonb);
+end;
+$$;
+
+grant execute on function public.teacher_courses() to authenticated;
+
+-- 14) المتجر: الكورسات المنشورة --------------------------------------------
+create or replace function public.store_courses()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  return coalesce((
+    select jsonb_agg(row_to_json(x) order by x."createdAt" desc)
+    from (
+      select c.id, c.title, coalesce(c.description, '') as description,
+             coalesce(c.cover_path, '') as "coverPath",
+             c.price,
+             c.teacher_id as "teacherId",
+             coalesce(nullif(t.full_name, ''), t.username, 'معلم') as "teacherName",
+             coalesce(t.specialization, '') as "specialization",
+             (select count(*) from public.course_lessons l where l.course_id = c.id) as "lessonsCount",
+             (select count(*) from public.course_enrollments e where e.course_id = c.id) as "students",
+             exists (select 1 from public.course_enrollments e
+                      where e.course_id = c.id and e.student_id = v_uid) as enrolled,
+             c.created_at as "createdAt"
+      from public.courses c
+      join public.profiles t on t.id = c.teacher_id
+      where c.is_published
+    ) x
+  ), '[]'::jsonb);
+end;
+$$;
+
+grant execute on function public.store_courses() to authenticated;
+
+-- 15) تفاصيل كورس (الدروس تظهر للمشتري/المعلم/المدير بس) --------------------
+create or replace function public.course_details(p_course uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid      uuid := auth.uid();
+  v_course   public.courses;
+  v_owner    boolean;
+  v_enrolled boolean;
+  v_full     boolean;
+  v_lessons  jsonb;
+begin
+  select * into v_course from public.courses where id = p_course;
+  if v_course.id is null then
+    raise exception 'course_not_found';
+  end if;
+
+  v_owner := v_course.teacher_id = v_uid;
+  v_enrolled := exists (select 1 from public.course_enrollments e
+                         where e.course_id = p_course and e.student_id = v_uid);
+  v_full := v_owner or v_enrolled or public.is_manager();
+
+  if not v_full and not v_course.is_published then
+    raise exception 'course_not_found';
+  end if;
+
+  select coalesce(jsonb_agg(row_to_json(l) order by l."sortOrder"), '[]'::jsonb)
+    into v_lessons
+  from (
+    select cl.id, cl.title,
+           case when v_full then coalesce(cl.content, '') else null end as content,
+           cl.sort_order as "sortOrder"
+    from public.course_lessons cl
+    where cl.course_id = p_course
+  ) l;
+
+  return jsonb_build_object(
+    'id', v_course.id,
+    'title', v_course.title,
+    'description', coalesce(v_course.description, ''),
+    'coverPath', coalesce(v_course.cover_path, ''),
+    'price', v_course.price,
+    'isPublished', v_course.is_published,
+    'teacherId', v_course.teacher_id,
+    'teacherName', (select coalesce(nullif(full_name, ''), username, 'معلم')
+                      from public.profiles where id = v_course.teacher_id),
+    'lessons', v_lessons,
+    'enrolled', v_enrolled,
+    'isOwner', v_owner,
+    'locked', not v_full,
+    'myPurchase', (
+      select jsonb_build_object('id', pm.id, 'status', pm.status, 'amount', pm.amount,
+                                'submittedAt', pm.submitted_at, 'note', pm.decision_note)
+      from public.payments pm
+      where pm.course_id = p_course and pm.student_id = v_uid
+      order by pm.submitted_at desc
+      limit 1)
+  );
+end;
+$$;
+
+grant execute on function public.course_details(uuid) to authenticated;
+
+-- 16) شراء كورس (مجاني = فتح فوري، مدفوع = دفع يدوي للمراجعة) ----------------
+create or replace function public.buy_course(
+  p_course uuid,
+  p_reference text default null,
+  p_proof_path text default null,
+  p_note text default null
+)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid    uuid := auth.uid();
+  v_course public.courses;
+  v_name   text;
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select * into v_course from public.courses where id = p_course;
+  if v_course.id is null or not v_course.is_published then
+    raise exception 'course_not_found';
+  end if;
+
+  if not exists (select 1 from public.profiles where id = v_uid and role = 'student') then
+    raise exception 'not_a_student';
+  end if;
+
+  if exists (select 1 from public.course_enrollments e
+              where e.course_id = p_course and e.student_id = v_uid) then
+    raise exception 'already_enrolled';
+  end if;
+
+  select coalesce(nullif(full_name, ''), username, 'طالب') into v_name
+    from public.profiles where id = v_uid;
+
+  if coalesce(v_course.price, 0) <= 0 then
+    insert into public.course_enrollments (course_id, student_id)
+    values (p_course, v_uid)
+    on conflict do nothing;
+
+    insert into public.notifications (recipient_id, sender_id, title, body, kind)
+    values (v_course.teacher_id, v_uid, 'طالب فتح كورسك',
+            v_name || ' فتح كورس «' || v_course.title || '» (مجاني).', 'course');
+
+    return 'enrolled';
+  end if;
+
+  if nullif(btrim(coalesce(p_proof_path, '')), '') is null then
+    raise exception 'proof_required';
+  end if;
+
+  insert into public.payments (teacher_id, student_id, kind, amount, reference, proof_path,
+                               note, status, period_days, course_id)
+  values (v_course.teacher_id, v_uid, 'course', v_course.price,
+          nullif(btrim(coalesce(p_reference, '')), ''), p_proof_path,
+          nullif(btrim(coalesce(p_note, '')), ''), 'submitted', 0, p_course);
+
+  insert into public.notifications (recipient_id, sender_id, title, body, kind)
+  select p.id, v_uid, 'طلب شراء كورس',
+         v_name || ' اشترى كورس «' || v_course.title || '» بمبلغ ' || v_course.price || ' جنيه.', 'course'
+    from public.profiles p where p.role = 'manager';
+
+  return 'submitted';
+end;
+$$;
+
+grant execute on function public.buy_course(uuid, text, text, text) to authenticated;
+
+-- 17) لوحة كورسات المدير ----------------------------------------------------
+create or replace function public.manager_courses_board()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if not public.is_manager() then
+    raise exception 'not_allowed';
+  end if;
+
+  return jsonb_build_object(
+    'courses', coalesce((
+      select jsonb_agg(row_to_json(x) order by x."createdAt" desc)
+      from (
+        select c.id, c.title, c.price, c.is_published as "isPublished",
+               c.created_at as "createdAt",
+               coalesce(nullif(t.full_name, ''), t.username, 'معلم') as "teacherName",
+               (select count(*) from public.course_lessons l where l.course_id = c.id) as "lessonsCount",
+               (select count(*) from public.course_enrollments e where e.course_id = c.id) as "students",
+               coalesce((select sum(pm.amount) from public.payments pm
+                          where pm.course_id = c.id and pm.status = 'confirmed'), 0) as "sales",
+               coalesce((select sum(coalesce(pm.platform_share, 0)) from public.payments pm
+                          where pm.course_id = c.id and pm.status = 'confirmed'), 0) as "platformShare"
+        from public.courses c
+        join public.profiles t on t.id = c.teacher_id
+      ) x
+    ), '[]'::jsonb),
+    'pending', coalesce((
+      select jsonb_agg(row_to_json(y) order by y."submittedAt")
+      from (
+        select pm.id, pm.amount, pm.reference, pm.proof_path as "proofPath", pm.note,
+               pm.submitted_at as "submittedAt",
+               pm.course_id as "courseId",
+               coalesce(c.title, 'كورس') as "courseTitle",
+               coalesce(nullif(st.full_name, ''), st.username, 'طالب') as "studentName",
+               coalesce(nullif(te.full_name, ''), te.username, 'معلم') as "teacherName"
+        from public.payments pm
+        left join public.courses c on c.id = pm.course_id
+        join public.profiles st on st.id = pm.student_id
+        join public.profiles te on te.id = pm.teacher_id
+        where pm.kind = 'course' and pm.status = 'submitted'
+      ) y
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+grant execute on function public.manager_courses_board() to authenticated;
+
+-- إرجاع الإعداد الافتراضي بعد ما خلصنا
+set check_function_bodies = on;
+
+-- 18) تأكيد الدفع: بيفتح الكورس كمان (نفس تأكيد المدير) ----------------------
+create or replace function public.confirm_payment(p_payment uuid, p_approve boolean default true, p_note text default null)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_pay    public.payments;
+  v_days   integer;
+  v_pct    numeric;
+  v_plat   numeric;
+  v_teach  numeric;
+  v_label  text;
+  v_teacher uuid;
+  v_class  text;
+  v_minutes integer;
+  v_start  timestamptz;
+  v_end    timestamptz;
+  v_credit numeric := 0;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  -- الفلوس بتتحصّل على محفظة المنصة، فالتأكيد للمدير بس
+  if not public.is_manager() then
+    raise exception 'manager_only';
+  end if;
+
+  select * into v_pay from public.payments where id = p_payment;
+  if v_pay.id is null then
+    raise exception 'payment_not_found';
+  end if;
+  if v_pay.status = 'confirmed' then
+    raise exception 'already_confirmed';
+  end if;
+
+  v_days := coalesce(nullif(v_pay.period_days, 0), 30);
+  v_label := case when v_pay.kind = 'content' then 'المحتوى' else 'الحصة' end;
+  v_teacher := v_pay.teacher_id;
+  select coalesce(name, '') into v_class from public.classes where teacher_id = v_teacher limit 1;
+
+  -- كورس: التأكيد بيفتح الكورس للطالب بدل ما يفتح اشتراك
+  if v_pay.kind = 'course' then
+    if v_pay.course_id is null then
+      raise exception 'course_not_found';
+    end if;
+
+    if coalesce(p_approve, true) then
+      select coalesce(platform_commission_pct, 20) into v_pct
+        from public.platform_settings where id = true;
+      v_pct := coalesce(v_pct, 20);
+      v_plat := round(v_pay.amount * v_pct / 100, 2);
+      v_teach := v_pay.amount - v_plat;
+
+      update public.payments
+         set status = 'confirmed',
+             decided_at = now(),
+             decided_by = auth.uid(),
+             decision_note = nullif(btrim(coalesce(p_note, '')), ''),
+             platform_pct = v_pct,
+             platform_share = v_plat,
+             teacher_share = v_teach
+       where id = p_payment;
+
+      insert into public.course_enrollments (course_id, student_id, purchase_id)
+      values (v_pay.course_id, v_pay.student_id, p_payment)
+      on conflict (course_id, student_id) do update set purchase_id = excluded.purchase_id;
+
+      insert into public.notifications (recipient_id, sender_id, title, body, kind)
+      values (v_pay.student_id, auth.uid(), 'تم تأكيد شراء الكورس',
+              'الكورس اتفتح لك — تقدر تشوف دروسه من المتجر.', 'course');
+
+      insert into public.notifications (recipient_id, sender_id, title, body, kind)
+      values (v_pay.teacher_id, auth.uid(), 'اتبيع كورس',
+              'طالب اشترى كورس بمبلغ ' || v_pay.amount || ' جنيه. نصيبك ' || v_teach || ' جنيه.', 'course');
+
+      return 'confirmed';
+    end if;
+
+    update public.payments
+       set status = 'rejected', decided_at = now(), decided_by = auth.uid(),
+           decision_note = nullif(btrim(coalesce(p_note, '')), '')
+     where id = p_payment;
+
+    insert into public.notifications (recipient_id, sender_id, title, body, kind)
+    values (v_pay.student_id, auth.uid(), 'شراء الكورس اترفض',
+            'الدفعة اترفضت.' || coalesce(' السبب: ' || nullif(btrim(p_note), ''), ''), 'course');
+
+    return 'rejected';
+  end if;
+
+  if coalesce(p_approve, true) then
+    -- النسبة وقت الدفع بس هي اللي بتتحسب
+    select coalesce(platform_commission_pct, 20) into v_pct
+      from public.platform_settings where id = true;
+    v_pct := coalesce(v_pct, 20);
+    v_plat := round(v_pay.amount * v_pct / 100, 2);
+    v_teach := v_pay.amount - v_plat;
+
+    update public.payments
+       set status = 'confirmed',
+           decided_at = now(),
+           decided_by = auth.uid(),
+           decision_note = nullif(btrim(coalesce(p_note, '')), ''),
+           platform_pct = v_pct,
+           platform_share = v_plat,
+           teacher_share = v_teach
+     where id = p_payment;
+
+    -- الحصة: المدة والبداية اللي المعلم حددها وقت الموافقة
+    if v_pay.kind = 'session' then
+      select coalesce(nullif(sr.duration_minutes, 0), 60), coalesce(sr.starts_at, now())
+        into v_minutes, v_start
+        from public.subscription_requests sr where sr.id = v_pay.request_id;
+      v_minutes := coalesce(v_minutes, 60);
+      v_start := coalesce(v_start, now());
+      v_end := v_start + make_interval(mins => v_minutes);
+    end if;
+
+    insert into public.teacher_subscriptions
+      (teacher_id, student_id, kind, status, price, starts_on, ends_on,
+       duration_minutes, starts_at, ends_at, last_payment_id, renewals)
+    values
+      (v_pay.teacher_id, v_pay.student_id, v_pay.kind, 'active', v_pay.amount,
+       current_date,
+       case when v_pay.kind = 'session' then (v_end)::date else current_date + v_days end,
+       v_minutes, v_start, v_end, p_payment, 0)
+    on conflict (teacher_id, student_id, kind) do update
+       set status           = 'active',
+           price            = excluded.price,
+           starts_on        = least(public.teacher_subscriptions.starts_on, current_date),
+           ends_on          = case when v_pay.kind = 'session' then (v_end)::date
+                                   else greatest(coalesce(public.teacher_subscriptions.ends_on, current_date), current_date) + v_days end,
+           duration_minutes = v_minutes,
+           starts_at        = v_start,
+           ends_at          = v_end,
+           last_payment_id  = excluded.last_payment_id,
+           renewals         = public.teacher_subscriptions.renewals + 1,
+           updated_at       = now();
+
+    update public.subscription_requests set status = 'active' where id = v_pay.request_id;
+
+    select coalesce(credit_used, 0) into v_credit from public.subscription_requests where id = v_pay.request_id;
+    v_credit := least(coalesce(v_credit, 0), greatest(public.student_credit_balance(v_pay.student_id), 0));
+    if v_credit > 0 then
+      insert into public.student_credit_ledger (student_id, delta, reason, ref)
+      values (v_pay.student_id, -v_credit, 'used_on_request', v_pay.request_id);
+    end if;
+
+    insert into public.notifications (recipient_id, sender_id, title, body, kind)
+    values (v_pay.student_id, auth.uid(), 'تم تأكيد الدفع',
+            'اشتراك ' || v_label || ' اتفعّل — الشات مع المعلم بقى متاح.', 'payment');
+
+    insert into public.notifications (recipient_id, sender_id, title, body, kind)
+    values (v_pay.teacher_id, auth.uid(), 'دفعة طالب اتأكدت',
+            'دفعة بمبلغ ' || v_pay.amount || ' جنيه اتأكدت. نصيبك ' || v_teach ||
+            ' جنيه ونصيب المنصة ' || v_plat || ' جنيه.', 'payment');
+
+    return 'confirmed';
+  end if;
+
+  update public.payments
+     set status = 'rejected', decided_at = now(), decided_by = auth.uid(),
+         decision_note = nullif(btrim(coalesce(p_note, '')), '')
+   where id = p_payment;
+
+  insert into public.notifications (recipient_id, sender_id, title, body, kind)
+  values (v_pay.student_id, auth.uid(), 'الدفعة اترفضت',
+          'الدفعة اترفضت.' || coalesce(' السبب: ' || nullif(btrim(p_note), ''), ''), 'payment');
+
+  return 'rejected';
+end;
+$$;
+
+grant execute on function public.confirm_payment(uuid, boolean, text) to authenticated;
+
+-- 19) الحصص: مدة يحددها المعلم + إلغاء + رصيد دائن --------------------------
+alter table public.teacher_subscriptions add column if not exists duration_minutes integer;
+alter table public.teacher_subscriptions add column if not exists starts_at timestamptz;
+alter table public.teacher_subscriptions add column if not exists ends_at timestamptz;
+
+alter table public.subscription_requests add column if not exists duration_minutes integer;
+alter table public.subscription_requests add column if not exists starts_at timestamptz;
+alter table public.subscription_requests add column if not exists credit_used numeric(10, 2) not null default 0;
+
+create table if not exists public.student_credit_ledger (
+  id         uuid primary key default gen_random_uuid(),
+  student_id uuid not null references public.profiles (id) on delete cascade,
+  delta      numeric(10, 2) not null,
+  reason     text not null default 'credit',
+  ref        uuid,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists student_credit_student_idx
+  on public.student_credit_ledger (student_id, created_at desc);
+
+alter table public.student_credit_ledger enable row level security;
+
+drop policy if exists student_credit_select on public.student_credit_ledger;
+create policy student_credit_select on public.student_credit_ledger for select to authenticated
+  using (student_id = auth.uid() or public.is_manager());
+
+grant select on public.student_credit_ledger to authenticated;
+
+create or replace function public.student_credit_balance(p_student uuid)
+returns numeric
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select coalesce(sum(delta), 0) from public.student_credit_ledger where student_id = p_student;
+$$;
+
+grant execute on function public.student_credit_balance(uuid) to authenticated;
+
+-- الحصة سارية لو الاشتراك نشط ولحد دلوقتي جوه المدة
+create or replace function public.subscription_live(p_sub public.teacher_subscriptions)
+returns boolean
+language sql
+stable
+as $$
+  select p_sub.status = 'active'
+     and case
+           when p_sub.ends_at is not null then now() < p_sub.ends_at
+           when p_sub.ends_on is not null then p_sub.ends_on >= current_date
+           else true
+         end;
+$$;
+
+-- 20) الطالب يشوف رصيده الدائن وسجل الحصص -----------------------------------
+create or replace function public.my_credits()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  return jsonb_build_object(
+    'balance', public.student_credit_balance(v_uid),
+    'entries', coalesce((
+      select jsonb_agg(row_to_json(x) order by x."createdAt" desc)
+      from (
+        select id, delta, reason, ref, created_at as "createdAt"
+        from public.student_credit_ledger
+        where student_id = v_uid
+        limit 40
+      ) x
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+grant execute on function public.my_credits() to authenticated;
+
+-- 21) موافقة المعلم على طلب: بيحدد مدة الحصة وبدايتها ------------------------
+-- النسخة القديمة (٣ بارامترات) بتتشال عشان النداء بـ ٣ بارامترات يبقى unambiguous
+drop function if exists public.decide_subscription_request(uuid, boolean, text);
+
+create or replace function public.decide_subscription_request(
+  p_request uuid,
+  p_approve boolean default true,
+  p_note text default null,
+  p_duration_minutes integer default null,
+  p_starts_at timestamptz default null
+)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_req     public.subscription_requests;
+  v_label   text;
+  v_days    integer;
+  v_minutes integer;
+  v_start   timestamptz;
+  v_end     timestamptz;
+  v_credit  numeric := 0;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select * into v_req from public.subscription_requests where id = p_request;
+  if v_req.id is null then
+    raise exception 'request_not_found';
+  end if;
+
+  if not (v_req.teacher_id = auth.uid() or public.is_manager()) then
+    raise exception 'not_your_request';
+  end if;
+
+  v_label := case when v_req.kind = 'content' then 'المحتوى' else 'الحصة' end;
+  v_days  := coalesce(nullif(v_req.days, 0), 30);
+
+  if v_req.kind = 'session' then
+    v_minutes := coalesce(nullif(p_duration_minutes, 0), nullif(v_req.duration_minutes, 0), 60);
+    v_start   := coalesce(p_starts_at, v_req.starts_at, now());
+    v_end     := v_start + make_interval(mins => v_minutes);
+  end if;
+
+  if coalesce(p_approve, true) then
+    v_credit := least(coalesce(v_req.credit_used, 0), greatest(public.student_credit_balance(v_req.student_id), 0));
+
+    if coalesce(v_req.price, 0) <= 0 then
+      -- مجاني: الاشتراك بيفتح على طول بعد الموافقة
+      insert into public.teacher_subscriptions
+        (teacher_id, student_id, kind, status, price, starts_on, ends_on, duration_minutes, starts_at, ends_at, renewals)
+      values (v_req.teacher_id, v_req.student_id, v_req.kind, 'active', 0, current_date,
+              case when v_req.kind = 'session' then (v_end)::date else current_date + v_days end,
+              v_minutes, v_start, v_end, 0)
+      on conflict (teacher_id, student_id, kind) do update
+         set status           = 'active',
+             price            = 0,
+             starts_on        = least(public.teacher_subscriptions.starts_on, current_date),
+             ends_on          = case when v_req.kind = 'session' then (v_end)::date
+                                     else greatest(coalesce(public.teacher_subscriptions.ends_on, current_date), current_date) + v_days end,
+             duration_minutes = v_minutes,
+             starts_at        = v_start,
+             ends_at          = v_end,
+             renewals         = public.teacher_subscriptions.renewals + 1,
+             updated_at       = now();
+
+      if v_credit > 0 then
+        insert into public.student_credit_ledger (student_id, delta, reason, ref)
+        values (v_req.student_id, -v_credit, 'used_on_request', p_request);
+      end if;
+
+      update public.subscription_requests
+         set status = 'active', decided_at = now(), decided_by = auth.uid(),
+             note = coalesce(p_note, note), duration_minutes = v_minutes, starts_at = v_start
+       where id = p_request;
+
+      insert into public.notifications (recipient_id, sender_id, title, body, kind)
+      values (v_req.student_id, auth.uid(), 'تم قبول اشتراكك',
+              'اشتراك ' || v_label || ' اتفتح' ||
+              case when v_req.kind = 'session' then ' من ' || to_char(v_start, 'YYYY-MM-DD HH24:MI') || ' لمدة ' || v_minutes || ' دقيقة.'
+                   else ' لمدة ' || v_days || ' يوم.' end, 'subscription');
+
+      return 'active';
+    end if;
+
+    update public.subscription_requests
+       set status = 'approved', decided_at = now(), decided_by = auth.uid(),
+           note = coalesce(p_note, note), duration_minutes = v_minutes, starts_at = v_start
+     where id = p_request;
+
+    insert into public.notifications (recipient_id, sender_id, title, body, kind)
+    values (v_req.student_id, auth.uid(), 'تم قبول طلب الاشتراك',
+            'حوّل ' || v_req.price || ' جنيه فودافون كاش وابعت صورة التحويل عشان يتفعّل اشتراك ' || v_label || '.', 'subscription');
+
+    return 'approved';
+  end if;
+
+  update public.subscription_requests
+     set status = 'rejected', decided_at = now(), decided_by = auth.uid(), note = coalesce(p_note, note)
+   where id = p_request;
+
+  insert into public.notifications (recipient_id, sender_id, title, body, kind)
+  values (v_req.student_id, auth.uid(), 'طلب الاشتراك اترفض',
+          'طلب اشتراك ' || v_label || ' اترفض.', 'subscription');
+
+  return 'rejected';
+end;
+$$;
+
+grant execute on function public.decide_subscription_request(uuid, boolean, text, integer, timestamptz) to authenticated;
+
+-- 22) إلغاء حصة (المعلم أو المدير) ------------------------------------------
+create or replace function public.cancel_session(p_sub uuid)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_sub    public.teacher_subscriptions;
+  v_before boolean;
+  v_refund numeric;
+begin
+  select * into v_sub from public.teacher_subscriptions where id = p_sub;
+  if v_sub.id is null then
+    raise exception 'subscription_not_found';
+  end if;
+  if v_sub.kind <> 'session' then
+    raise exception 'not_a_session';
+  end if;
+  if not (v_sub.teacher_id = auth.uid() or public.is_manager()) then
+    raise exception 'not_your_session';
+  end if;
+  if v_sub.status = 'cancelled' then
+    raise exception 'already_cancelled';
+  end if;
+
+  v_before := v_sub.starts_at is null or now() < v_sub.starts_at;
+
+  update public.teacher_subscriptions
+     set status = 'cancelled', updated_at = now()
+   where id = p_sub;
+
+  if v_before and coalesce(v_sub.price, 0) > 0 then
+    v_refund := v_sub.price;
+    insert into public.student_credit_ledger (student_id, delta, reason, ref)
+    values (v_sub.student_id, v_refund, 'session_cancelled', p_sub);
+
+    insert into public.notifications (recipient_id, sender_id, title, body, kind)
+    values (v_sub.student_id, auth.uid(), 'الحصة اتلغت',
+            'المعلم لغى الحصة قبل ما تبدأ، ورجع لك ' || v_refund || ' جنيه رصيد تقدر تستخدمه في طلب تاني.', 'session');
+  else
+    insert into public.notifications (recipient_id, sender_id, title, body, kind)
+    values (v_sub.student_id, auth.uid(), 'الحصة اتلغت',
+            'المعلم لغى الحصة بعد ما بدأت، فمفيش رجوع للمبلغ.', 'session');
+  end if;
+
+  return 'cancelled';
+end;
+$$;
+
+grant execute on function public.cancel_session(uuid) to authenticated;
+
+-- إرجاع الإعداد الافتراضي بعد ما خلصنا
+set check_function_bodies = on;
+
+-- 23) طلب الاشتراك: بيخصم الرصيد الدائن من السعر ----------------------------
+create or replace function public.request_subscription(p_teacher uuid, p_kind text default 'content', p_note text default null)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid   uuid := auth.uid();
+  v_role  public.user_role;
+  v_name  text;
+  v_tp    public.teacher_profiles;
+  v_price numeric := 0;
+  v_days  integer := 30;
+  v_kind  text := coalesce(nullif(p_kind, ''), 'content');
+  v_credit numeric := 0;
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select role, coalesce(nullif(full_name, ''), username) into v_role, v_name
+    from public.profiles where id = v_uid;
+
+  if v_role is distinct from 'student' then
+    raise exception 'not_a_student';
+  end if;
+
+  if v_kind not in ('content', 'session') then
+    raise exception 'invalid_kind';
+  end if;
+
+  if not exists (
+    select 1 from public.profiles p where p.id = p_teacher and p.role = 'teacher' and p.status = 'active'
+  ) then
+    raise exception 'teacher_not_found';
+  end if;
+
+  select * into v_tp from public.teacher_profiles where teacher_id = p_teacher;
+  if v_kind = 'content' then
+    v_price := coalesce(v_tp.content_price, 0);
+    v_days  := coalesce(v_tp.content_days, 30);
+  else
+    v_price := coalesce(v_tp.session_price, 0);
+    v_days  := 1;
+  end if;
+
+  -- الاشتراك الساري بيمنع طلب نفس النوع بس (المحتوى والحصة حاجتين مستقلتين)
+  if exists (
+    select 1 from public.teacher_subscriptions s
+    where s.teacher_id = p_teacher and s.student_id = v_uid
+      and s.kind = v_kind
+      and s.status = 'active' and (s.ends_on is null or s.ends_on >= current_date)
+  ) then
+    raise exception 'already_subscribed';
+  end if;
+
+  -- الرصيد الدائن بيتخصم من سعر الطلب الجديد
+  v_credit := least(greatest(public.student_credit_balance(v_uid), 0), v_price);
+  v_price := v_price - v_credit;
+
+  insert into public.subscription_requests (teacher_id, student_id, kind, price, days, status, note, credit_used)
+  values (p_teacher, v_uid, v_kind, v_price, v_days, 'pending', nullif(btrim(coalesce(p_note, '')), ''), v_credit)
+  on conflict (teacher_id, student_id, kind) do update
+     set price      = excluded.price,
+         days       = excluded.days,
+         credit_used = excluded.credit_used,
+         status     = 'pending',
+         note       = excluded.note,
+         created_at = now(),
+         decided_at = null,
+         decided_by = null;
+
+  insert into public.notifications (recipient_id, sender_id, title, body, kind)
+  values (p_teacher, v_uid, 'طلب اشتراك جديد',
+          coalesce(v_name, 'طالب') || ' طلب اشتراك ' ||
+          case when v_kind = 'content' then 'المحتوى' else 'الحصة' end, 'subscription');
+
+  return 'pending';
+end;
+$$;
+
+grant execute on function public.request_subscription(uuid, text, text) to authenticated;
+
+-- إرجاع الإعداد الافتراضي بعد ما خلصنا
+set check_function_bodies = on;
+
+-- 24) إلغاء اشتراك طالب (المعلم صاحبه أو المدير) -----------------------------
+create table if not exists public.subscription_cancellations (
+  id           uuid primary key default gen_random_uuid(),
+  subscription_id uuid references public.teacher_subscriptions (id) on delete set null,
+  teacher_id   uuid not null references public.profiles (id) on delete cascade,
+  student_id   uuid not null references public.profiles (id) on delete cascade,
+  kind         text,
+  reason       text,
+  cancelled_by uuid references public.profiles (id) on delete set null,
+  created_at   timestamptz not null default now()
+);
+
+create index if not exists sub_cancel_teacher_idx
+  on public.subscription_cancellations (teacher_id, created_at desc);
+
+alter table public.subscription_cancellations enable row level security;
+
+drop policy if exists sub_cancel_select on public.subscription_cancellations;
+create policy sub_cancel_select on public.subscription_cancellations for select to authenticated
+  using (teacher_id = auth.uid() or student_id = auth.uid() or public.is_manager());
+
+grant select on public.subscription_cancellations to authenticated;
+
+create or replace function public.cancel_subscription(p_sub uuid, p_reason text default null)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_sub    public.teacher_subscriptions;
+  v_before boolean;
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select * into v_sub from public.teacher_subscriptions where id = p_sub;
+  if v_sub.id is null then
+    raise exception 'subscription_not_found';
+  end if;
+
+  -- المعلم صاحب الاشتراك بس (أو المدير)
+  if not (v_sub.teacher_id = auth.uid() or public.is_manager()) then
+    raise exception 'not_your_subscription';
+  end if;
+
+  if v_sub.status = 'cancelled' then
+    raise exception 'already_cancelled';
+  end if;
+
+  v_before := case
+                when v_sub.starts_at is not null then now() < v_sub.starts_at
+                else true
+              end;
+
+  update public.teacher_subscriptions
+     set status = 'cancelled', updated_at = now()
+   where id = p_sub;
+
+  insert into public.subscription_cancellations
+    (subscription_id, teacher_id, student_id, kind, reason, cancelled_by)
+  values (p_sub, v_sub.teacher_id, v_sub.student_id, v_sub.kind, v_reason, auth.uid());
+
+  -- حصة مدفوعة اتلغت قبل ما تبدأ: المبلغ يرجع رصيد للطالب
+  if v_sub.kind = 'session' and v_before and coalesce(v_sub.price, 0) > 0 then
+    insert into public.student_credit_ledger (student_id, delta, reason, ref)
+    values (v_sub.student_id, v_sub.price, 'session_cancelled', p_sub);
+
+    insert into public.notifications (recipient_id, sender_id, title, body, kind)
+    values (v_sub.student_id, auth.uid(), 'الحصة اتلغت',
+            'المعلم لغى الحصة قبل ما تبدأ، ورجع لك ' || v_sub.price || ' جنيه رصيد تستخدمه في طلب تاني.' ||
+            coalesce(' السبب: ' || v_reason, ''), 'session');
+  else
+    insert into public.notifications (recipient_id, sender_id, title, body, kind)
+    values (v_sub.student_id, auth.uid(), 'الاشتراك اتلغى',
+            'المعلم لغى ' || case when v_sub.kind = 'content' then 'اشتراك المحتوى' else 'الحصة' end ||
+            '، والوصول والشات اتقفلوا.' || coalesce(' السبب: ' || v_reason, ''), 'subscription');
+  end if;
+
+  return 'cancelled';
+end;
+$$;
+
+grant execute on function public.cancel_subscription(uuid, text) to authenticated;
+
+-- 25) سجل الحركات: يضيف إلغاء الاشتراكات --------------------------------
+create or replace function public.wallet_ledger(p_filter text default 'all')
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid    uuid := auth.uid();
+  v_role   text;
+  v_filter text := lower(coalesce(nullif(btrim(p_filter), ''), 'all'));
+  v_out    jsonb;
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+  if v_filter not in ('all', 'paid', 'pending', 'rejected', 'payout', 'withdrawal', 'cancelled') then
+    raise exception 'invalid_filter';
+  end if;
+
+  select role into v_role from public.profiles where id = v_uid;
+
+  with visible_payments as (
+    select pm.*
+    from public.payments pm
+    where case v_role
+            when 'manager' then true
+            when 'teacher' then pm.teacher_id = v_uid
+            when 'student' then pm.student_id = v_uid
+            when 'parent' then exists (
+              select 1 from public.parent_links pl
+              where pl.parent_id = v_uid and pl.student_id = pm.student_id and pl.status = 'approved')
+            else false
+          end
+  ),
+  events as (
+    select 'payment'::text as type,
+           case vp.status when 'confirmed' then 'paid' when 'rejected' then 'rejected' else 'pending' end as status,
+           vp.amount, coalesce(vp.decided_at, vp.submitted_at) as ts, vp.submitted_at as submitted_at,
+           vp.kind, vp.reference, vp.proof_path,
+           coalesce(vp.decision_note, vp.note) as note,
+           coalesce(nullif(st.full_name, ''), st.username, 'طالب') as student_name,
+           coalesce(nullif(te.full_name, ''), te.username, 'معلم') as teacher_name,
+           coalesce(nullif(ac.full_name, ''), ac.username) as actor_name
+    from visible_payments vp
+    join public.profiles st on st.id = vp.student_id
+    join public.profiles te on te.id = vp.teacher_id
+    left join public.profiles ac on ac.id = vp.decided_by
+
+    union all
+
+    select 'payout'::text, 'payout'::text, po.amount, po.created_at, po.created_at,
+           null, po.reference, null, po.note, null,
+           coalesce(nullif(t.full_name, ''), t.username, 'معلم'),
+           coalesce(nullif(ac.full_name, ''), ac.username)
+    from public.teacher_payouts po
+    join public.profiles t on t.id = po.teacher_id
+    left join public.profiles ac on ac.id = po.created_by
+    where v_role = 'manager' or (v_role = 'teacher' and po.teacher_id = v_uid)
+
+    union all
+
+    select 'withdrawal'::text,
+           case w.status when 'approved' then 'payout' when 'rejected' then 'rejected' else 'pending' end,
+           w.amount, coalesce(w.decided_at, w.requested_at), w.requested_at,
+           'withdrawal', w.wallet, null, w.note, null,
+           coalesce(nullif(t.full_name, ''), t.username, 'معلم'),
+           coalesce(nullif(ac.full_name, ''), ac.username)
+    from public.teacher_withdrawals w
+    join public.profiles t on t.id = w.teacher_id
+    left join public.profiles ac on ac.id = w.decided_by
+    where v_role = 'manager' or (v_role = 'teacher' and w.teacher_id = v_uid)
+
+    union all
+
+    select 'cancel'::text, 'cancelled'::text, coalesce(ts2.price, 0), sc.created_at, sc.created_at,
+           coalesce(sc.kind, ts2.kind), null, null,
+           sc.reason,
+           coalesce(nullif(st.full_name, ''), st.username, 'طالب'),
+           coalesce(nullif(t.full_name, ''), t.username, 'معلم'),
+           coalesce(nullif(ac.full_name, ''), ac.username)
+    from public.subscription_cancellations sc
+    left join public.teacher_subscriptions ts2 on ts2.id = sc.subscription_id
+    join public.profiles st on st.id = sc.student_id
+    join public.profiles t on t.id = sc.teacher_id
+    left join public.profiles ac on ac.id = sc.cancelled_by
+    where v_role = 'manager' or sc.teacher_id = v_uid or sc.student_id = v_uid
+  )
+  select coalesce(jsonb_agg(row_to_json(e) order by e.ts desc), '[]'::jsonb)
+    into v_out
+  from (
+    select e.* from events e
+    where v_filter = 'all'
+       or (v_filter = 'withdrawal' and e.type = 'withdrawal')
+       or (v_filter = 'cancelled' and e.type = 'cancel')
+       or (v_filter not in ('withdrawal', 'cancelled') and e.status = v_filter)
+    order by e.ts desc
+    limit 200
+  ) e;
+
+  return coalesce(v_out, '[]'::jsonb);
+end;
+$$;
+
+grant execute on function public.wallet_ledger(text) to authenticated;
+
+-- إرجاع الإعداد الافتراضي بعد ما خلصنا
+set check_function_bodies = on;
