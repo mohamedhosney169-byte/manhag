@@ -89,10 +89,13 @@ if (session) {
 
     if (s.role === "student") {
       const subs = s.subs || [];
+      let credit = { balance: 0, entries: [] };
+      api.myCredits().then((c) => { credit = c; renderCredit(c); }).catch(() => {});
       box.innerHTML = `<div class="grid grid--stats">
         ${statCard("chart", Number(s.paid || 0), "إجمالي اللي دفعته")}
         ${statCard("clock", Number(s.pending || 0), "دفعات مستنية التأكيد", "warn")}
         ${statCard("users", subs.filter((x) => x.canChat).length, "اشتراكات سارية", "ok")}
+        <div id="creditStat"></div>
       </div>`;
       extra.innerHTML = subs.length ? `<div class="card">
         <div class="card__head"><div><h3>اشتراكاتك</h3></div></div>
@@ -129,6 +132,22 @@ if (session) {
 
     box.innerHTML = `<div class="card"><div class="empty">${ui.icon("info")}<strong>حسابك لسه مش مفعّل</strong>الرصيد بيظهر بعد ما الإدارة توافق على حسابك.</div></div>`;
     extra.innerHTML = "";
+  }
+
+
+  function renderCredit(c) {
+    const box = ui.qs("#creditStat");
+    if (!box) return;
+    const bal = Number(c.balance || 0);
+    box.innerHTML = `<div class="stat"><div class="stat__icon" style="background:var(--ok-soft);color:var(--ok)">${ui.icon("chart")}</div>
+      <div><div class="stat__num">${bal}</div><div class="stat__label">رصيد دائن (جنيه)</div></div></div>`;
+    const extra = ui.qs("#walletExtra");
+    if (extra && bal > 0) {
+      extra.insertAdjacentHTML("afterbegin", `<div class="notice notice--ok" style="margin-bottom:.7rem"><span data-icon="check"></span><div>
+        عندك <strong>${bal} جنيه</strong> رصيد من حصص اتلغت — بيتخصم تلقائي من أي طلب اشتراك جديد.
+      </div></div>`);
+      ui.hydrateIcons();
+    }
   }
 
   /* ------------------------------ سجل الحركات ------------------------------ */

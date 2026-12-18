@@ -51,12 +51,13 @@ if (session) {
 
   function showTab(name) {
     ui.qsa(".tab").forEach((t) => t.classList.toggle("is-active", t.dataset.tab === name));
-    ["classes", "students", "joins", "subs", "comm", "curriculum", "exams", "sessions", "notifications", "chat"].forEach((k) => {
+    ["classes", "students", "joins", "subs", "comm", "courses", "curriculum", "exams", "sessions", "notifications", "chat"].forEach((k) => {
       const sec = ui.qs(`#tab-${k}`);
       if (sec) sec.hidden = k !== name;
     });
     ui.qs("#classBar").hidden = !currentId || name === "classes" || name === "joins" || name === "subs" || name === "comm";
     if (name === "comm") loadCommission();
+    if (name === "courses") loadCourses();
     if (name === "chat") loadChat();
     if (name === "joins") loadJoinRequests();
     if (name === "subs") loadSubs();
@@ -251,6 +252,23 @@ if (session) {
           <div><div class="stat__num">${Number(c.due || 0)}</div><div class="stat__label">لسه مستحق</div></div></div>
       </div>
 
+      <div class="card" style="margin-top:1rem" id="withdrawCard">
+        <div class="card__head"><div><h3>اطلب سحب رصيد</h3>
+          <p class="muted small">المتاح للدولوقتي: <strong>${money(c.due)}</strong>${Number(c.pendingWithdrawals || 0) > 0 ? ` · في ${money(c.pendingWithdrawals)} طلبات سحب معلّقة` : ""}</p></div></div>
+        <form id="withdrawForm" class="row" style="gap:.5rem;align-items:flex-end;flex-wrap:wrap">
+          <div class="field" style="margin:0;min-width:150px">
+            <label for="wdAmount">المبلغ (جنيه)</label>
+            <input class="input" id="wdAmount" type="number" min="1" step="1" inputmode="decimal" required>
+          </div>
+          <div class="field" style="margin:0;min-width:190px">
+            <label for="wdWallet">رقم المحفظة اللي تستلم عليها</label>
+            <input class="input" id="wdWallet" dir="ltr" placeholder="01xxxxxxxxx" required>
+          </div>
+          <button class="btn btn--primary" type="submit" id="wdSubmit">اطلب سحب</button>
+        </form>
+        <div id="wdList" style="margin-top:.8rem"></div>
+      </div>
+
       <div class="card" style="margin-top:1rem">
         <div class="card__head"><div><h3>آخر الدفعات</h3>
           <p class="muted small">النسبة بتتسجل وقت الدفع، فتغييرها بعد كده مبيأثرش على الدفعات القديمة.</p></div></div>
@@ -279,7 +297,274 @@ if (session) {
             <span class="tiny muted">${ui.fmtDateTime(po.createdAt)}${po.note ? ` · ${ui.esc(po.note)}` : ""}</span>
           </div>`).join("") : `<p class="small muted">مفيش تحويلات لسه.</p>`}
       </div>`;
+
+    renderWithdrawals();
   }
+
+  /* ------------------------------ طلبات السحب ------------------------------ */
+  let withdrawals = { available: 0, requests: [] };
+
+  function withdrawalBadge(st) {
+    if (st === "approved") return '<span class="badge badge--active">اتحوّل</span>';
+    if (st === "rejected") return '<span class="badge badge--rejected">مرفوض</span>';
+    return '<span class="badge badge--pending">مستني المدير</span>';
+  }
+
+  function renderWithdrawals() {
+    const box = ui.qs("#wdList");
+    if (!box) return;
+    const list = withdrawals.requests || [];
+    box.innerHTML = list.length ? list.map((w) => `
+      <div class="row row--between" style="border-bottom:1px solid var(--line);padding:.45rem 0">
+        <div><strong class="small">${money(w.amount)}</strong>
+          <div class="tiny muted" dir="ltr">${ui.esc(w.wallet)}</div>
+          ${w.reference ? `<div class="tiny muted" dir="ltr">مرجع: ${ui.esc(w.reference)}</div>` : ""}</div>
+        <div style="text-align:end">${withdrawalBadge(w.status)}
+          <div class="tiny muted">${ui.fmtDateTime(w.requestedAt)}</div></div>
+      </div>`).join("") : `<p class="small muted">مفيش طلبات سحب لسه.</p>`;
+  }
+
+  async function loadWithdrawals() {
+    try {
+      withdrawals = await api.teacherWithdrawals();
+    } catch (err) {
+      withdrawals = { available: 0, requests: [] };
+    }
+    renderWithdrawals();
+  }
+
+  document.addEventListener("submit", async (e) => {
+    if (e.target.id !== "withdrawForm") return;
+    e.preventDefault();
+    const btn = ui.qs("#wdSubmit");
+    const amount = Number(ui.qs("#wdAmount").value);
+    const wallet = ui.qs("#wdWallet").value.trim();
+    if (!(amount > 0)) return ui.toast("اكتب مبلغ صحيح", "err");
+    if (!wallet) return ui.toast("اكتب رقم المحفظة", "err");
+    ui.setBusy(btn, true, "بيتبعت…");
+    try {
+      await api.requestWithdrawal(amount, wallet);
+      ui.qs("#wdAmount").value = "";
+      await loadCommission();
+      await loadWithdrawals();
+      ui.toast("طلب السحب اتبعت للإدارة", "ok", 4000);
+    } catch (err) {
+      ui.toast(err.message || "تعذّر إرسال الطلب", "err");
+    } finally {
+      ui.setBusy(btn, false);
+    }
+  });
+
+  /* ------------------------------ كورساتي ------------------------------ */
+  let myCourses = [];
+  let lessonCourse = null;
+
+  async function loadCourses() {
+    const box = ui.qs("#coursesBox");
+    if (!box) return;
+    try {
+      myCourses = await api.teacherCourses();
+    } catch (err) {
+      box.innerHTML = `<div class="card"><div class="empty">${ui.icon("book")}<strong>تعذّر تحميل الكورسات</strong>${ui.esc(err.message || "")}</div></div>`;
+      return;
+    }
+    renderCourses();
+  }
+
+  function renderCourses() {
+    const box = ui.qs("#coursesBox");
+    if (!box) return;
+    const totalSales = myCourses.reduce((a, c) => a + Number(c.sales || 0), 0);
+    const totalEarn = myCourses.reduce((a, c) => a + Number(c.earnings || 0), 0);
+    box.innerHTML = `
+      <div class="grid grid--stats">
+        ${statCard("book", myCourses.length, "كورسات عندك")}
+        ${statCard("chart", totalSales, "إجمالي المبيعات (جنيه)", "brand")}
+        ${statCard("users", totalEarn, "نصيبك بعد نسبة المنصة", "ok")}
+      </div>
+
+      <div class="card" style="margin-top:1rem">
+        <div class="card__head"><div><h3>كورس جديد</h3>
+          <p class="muted small">انشره في المتجر عشان الطلاب يشوفوه. السعر صفر = كورس مجاني.</p></div></div>
+        <form id="courseForm">
+          <div class="field"><label for="courseTitle">اسم الكورس</label>
+            <input class="input" id="courseTitle" required></div>
+          <div class="field"><label for="courseDesc">وصف مختصر</label>
+            <textarea class="input" id="courseDesc" rows="2" style="resize:vertical"></textarea></div>
+          <div class="row" style="gap:.5rem;flex-wrap:wrap">
+            <div class="field" style="margin:0;min-width:140px"><label for="coursePrice">السعر (جنيه)</label>
+              <input class="input" id="coursePrice" type="number" min="0" step="1" value="0" inputmode="decimal"></div>
+            <label class="switch" style="margin:0;flex:1"><div class="switch__text"><strong>انشره في المتجر</strong><span>يظهر للطلاب</span></div>
+              <input type="checkbox" id="coursePublished"></label>
+          </div>
+          <button class="btn btn--primary" type="submit" id="courseSubmit" style="margin-top:.7rem">إنشاء الكورس</button>
+        </form>
+      </div>
+
+      <div class="card" style="margin-top:1rem">
+        <div class="card__head"><div><h3>كورساتك</h3></div><span class="badge">${myCourses.length}</span></div>
+        ${myCourses.length ? myCourses.map((c) => `
+          <div class="row row--between" style="border-bottom:1px solid var(--line);padding:.6rem 0;gap:.6rem;align-items:flex-start">
+            <div>
+              <strong class="small">${ui.esc(c.title)}</strong>
+              ${c.isPublished ? '<span class="badge badge--active" style="margin-inline-start:.4rem">منشور</span>' : '<span class="badge badge--pending" style="margin-inline-start:.4rem">مسودة</span>'}
+              <div class="tiny muted">${ui.priceLabel(c.price)} · ${Number(c.lessonsCount || 0)} درس · ${Number(c.students || 0)} طالب</div>
+              <div class="tiny muted">مبيعات ${money(c.sales)} · نصيبك ${money(c.earnings)}${Number(c.pendingPurchases || 0) ? ` · ${Number(c.pendingPurchases)} شراء مستني التأكيد` : ""}</div>
+            </div>
+            <div class="row" style="gap:.35rem;flex-wrap:wrap;justify-content:flex-end">
+              <button class="btn btn--ghost btn--sm" type="button" data-lessons="${ui.esc(c.id)}">الدروس</button>
+              <button class="btn btn--ghost btn--sm" type="button" data-toggle-course="${ui.esc(c.id)}" data-pub="${c.isPublished ? "1" : "0"}">${c.isPublished ? "إلغاء النشر" : "نشر"}</button>
+              <button class="btn btn--danger btn--sm" type="button" data-del-course="${ui.esc(c.id)}">حذف</button>
+            </div>
+          </div>`).join("") : `<div class="empty">${ui.icon("book")}<strong>مفيش كورسات</strong>ابدأ بكورس جديد فوق.</div>`}
+      </div>`;
+    ui.hydrateIcons();
+  }
+
+  document.addEventListener("submit", async (e) => {
+    if (e.target.id !== "courseForm") return;
+    e.preventDefault();
+    const btn = ui.qs("#courseSubmit");
+    ui.setBusy(btn, true, "بيتحفظ…");
+    try {
+      await api.saveCourse({
+        title: ui.qs("#courseTitle").value.trim(),
+        description: ui.qs("#courseDesc").value.trim(),
+        price: ui.qs("#coursePrice").value,
+        published: ui.qs("#coursePublished").checked
+      });
+      ui.qs("#courseForm").reset();
+      ui.qs("#coursePrice").value = "0";
+      await loadCourses();
+      ui.toast("اتعمل الكورس", "ok", 3000);
+    } catch (err) {
+      ui.toast(err.message || "تعذّر حفظ الكورس", "err");
+    } finally {
+      ui.setBusy(btn, false);
+    }
+  });
+
+  document.addEventListener("click", async (e) => {
+    const t = e.target;
+
+    const lessonsBtn = t.closest("[data-lessons]");
+    if (lessonsBtn) {
+      const id = lessonsBtn.dataset.lessons;
+      const course = myCourses.find((c) => c.id === id);
+      lessonCourse = id;
+      ui.qs("#lessonCourseName").textContent = course ? course.title : "";
+      ui.qs("#lessonName").value = "";
+      ui.qs("#lessonContent").value = "";
+      ui.showError(ui.qs("#lessonError"), "");
+      ui.qs("#lessonModal").hidden = false;
+      await loadLessons(id);
+      return;
+    }
+
+    const toggle = t.closest("[data-toggle-course]");
+    if (toggle) {
+      const id = toggle.dataset.toggleCourse;
+      const course = myCourses.find((c) => c.id === id);
+      if (!course) return;
+      ui.setBusy(toggle, true, "…");
+      try {
+        await api.saveCourse({
+          id, title: course.title, description: course.description,
+          price: course.price, published: !course.isPublished
+        });
+        await loadCourses();
+      } catch (err) {
+        ui.toast(err.message || "تعذّر التحديث", "err");
+        ui.setBusy(toggle, false);
+      }
+      return;
+    }
+
+    const cancelSub = t.closest("[data-cancel-session]");
+    if (cancelSub) {
+      if (!confirm("إلغاء الحصة؟ لو الحصة لسه ما بدأتش المبلغ بيرجع للطالب رصيد، ولو بدأت مفيش رجوع.")) return;
+      ui.setBusy(cancelSub, true, "…");
+      try {
+        await api.cancelSession(cancelSub.dataset.cancelSession);
+        await loadSubs();
+        ui.toast("اتلغت الحصة", "ok", 4000);
+      } catch (err) {
+        ui.toast(err.message || "تعذّر إلغاء الحصة", "err");
+        ui.setBusy(cancelSub, false);
+      }
+      return;
+    }
+
+    const del = t.closest("[data-del-course]");
+    if (del) {
+      if (!confirm("حذف الكورس ودروسه؟ الخطوة دي مفيش رجوع فيها.")) return;
+      ui.setBusy(del, true, "…");
+      try {
+        await api.deleteCourse(del.dataset.delCourse);
+        await loadCourses();
+        ui.toast("اتحذف الكورس", "ok", 2500);
+      } catch (err) {
+        ui.toast(err.message || "تعذّر الحذف", "err");
+        ui.setBusy(del, false);
+      }
+      return;
+    }
+
+    const delLesson = t.closest("[data-del-lesson]");
+    if (delLesson) {
+      ui.setBusy(delLesson, true, "…");
+      try {
+        await api.deleteCourseLesson(delLesson.dataset.delLesson);
+        await loadLessons(lessonCourse);
+        await loadCourses();
+      } catch (err) {
+        ui.toast(err.message || "تعذّر حذف الدرس", "err");
+        ui.setBusy(delLesson, false);
+      }
+    }
+  });
+
+  async function loadLessons(courseId) {
+    const box = ui.qs("#lessonList");
+    box.innerHTML = `<div class="skeleton" style="height:60px"></div>`;
+    try {
+      const c = await api.courseDetails(courseId);
+      const list = (c && c.lessons) || [];
+      box.innerHTML = list.length ? list.map((l) => `
+        <div class="row row--between" style="border-bottom:1px solid var(--line);padding:.45rem 0;gap:.5rem">
+          <div><strong class="small">${ui.esc(l.title)}</strong>
+            <div class="tiny muted">${ui.esc((l.content || "").slice(0, 120))}</div></div>
+          <button class="btn btn--danger btn--sm" type="button" data-del-lesson="${ui.esc(l.id)}">حذف</button>
+        </div>`).join("") : `<p class="small muted">مفيش دروس لسه.</p>`;
+    } catch (err) {
+      box.innerHTML = `<p class="small muted">${ui.esc(err.message || "تعذّر تحميل الدروس")}</p>`;
+    }
+  }
+
+  document.addEventListener("submit", async (e) => {
+    if (e.target.id !== "lessonForm") return;
+    e.preventDefault();
+    const btn = ui.qs("#lessonSubmit");
+    const title = ui.qs("#lessonName").value.trim();
+    if (!title) return ui.showError(ui.qs("#lessonError"), "اكتب عنوان الدرس");
+    ui.setBusy(btn, true, "بيتحفظ…");
+    try {
+      await api.saveCourseLesson({
+        courseId: lessonCourse, title,
+        content: ui.qs("#lessonContent").value.trim(),
+        order: Date.now() % 100000
+      });
+      ui.qs("#lessonName").value = "";
+      ui.qs("#lessonContent").value = "";
+      await loadLessons(lessonCourse);
+      await loadCourses();
+      ui.toast("اتضاف الدرس", "ok", 2500);
+    } catch (err) {
+      ui.showError(ui.qs("#lessonError"), err.message || "تعذّر إضافة الدرس");
+    } finally {
+      ui.setBusy(btn, false);
+    }
+  });
 
   /* ------------------------------ الاشتراكات والمدفوعات ------------------------------ */
   const kindText = (k) => (k === "session" ? "حصة" : "محتوى");
@@ -393,11 +678,15 @@ if (session) {
             <td data-label="النوع"><span class="small">${kindText(s.kind)}</span></td>
             <td data-label="من"><span class="small muted">${ui.fmtDate(s.startsOn)}</span></td>
             <td data-label="لحد"><span class="small muted">${s.endsOn ? ui.fmtDate(s.endsOn) : "مفتوح"}</span></td>
-            <td data-label="الحالة">${s.canChat
-              ? '<span class="badge badge--active">ساري</span>'
+            <td data-label="الحالة">${s.status === "cancelled"
+              ? '<span class="badge badge--rejected">ملغية</span>'
+              : s.canChat ? '<span class="badge badge--active">ساري</span>'
               : '<span class="badge badge--suspended">منتهي</span>'}</td>
+            <td data-label="إجراء">${s.kind === "session" && s.status !== "cancelled"
+              ? `<button class="btn btn--danger btn--sm" type="button" data-cancel-session="${ui.esc(s.id)}">إلغاء الحصة</button>`
+              : ""}</td>
           </tr>`).join("")
-        : `<tr><td colspan="5"><div class="empty">${ui.icon("users")}<strong>مفيش مشتركين</strong>لسه محدش اشترك معاك.</div></td></tr>`;
+        : `<tr><td colspan="6"><div class="empty">${ui.icon("users")}<strong>مفيش مشتركين</strong>لسه محدش اشترك معاك.</div></td></tr>`;
     }
   }
 
@@ -854,9 +1143,28 @@ if (session) {
     if (approveSub || rejectSub) {
       const btn = approveSub || rejectSub;
       const id = approveSub ? approveSub.dataset.approveSub : rejectSub.dataset.rejectSub;
+      // لو الطلب حصة: المعلم يحدد المدة ووقت البداية الأول
+      let minutes = null;
+      let startsAt = null;
+      if (approveSub) {
+        const reqRow = (board.requests || []).find((r) => r.id === id);
+        if (reqRow && reqRow.kind === "session") {
+          const mins = prompt("مدة الحصة بالدقايق؟", "60");
+          if (mins === null) return;
+          minutes = Number(mins);
+          if (!(minutes > 0)) { ui.toast("مدة غير صحيحة", "err"); return; }
+          const when = prompt("بداية الحصة (YYYY-MM-DD HH:MM) — سيبها فاضية لو هتبدأ دلوقتي", "");
+          if (when === null) return;
+          if (when.trim()) {
+            const parsed = new Date(when.trim().replace(" ", "T"));
+            if (isNaN(parsed.getTime())) { ui.toast("تاريخ غير صحيح", "err"); return; }
+            startsAt = parsed.toISOString();
+          }
+        }
+      }
       ui.setBusy(btn, true, "…");
       try {
-        const res = await api.decideSubscriptionRequest(id, !!approveSub, "");
+        const res = await api.decideSubscriptionRequest(id, !!approveSub, "", minutes, startsAt);
         await loadSubs();
         ui.toast(res === "active" ? "الاشتراك اتفعّل والشات اتفتح" : (approveSub ? "تمت الموافقة — الطالب هيدفع" : "تم رفض الطلب"), "ok", 5000);
       } catch (err) {

@@ -33,8 +33,123 @@ if (session) {
       ui.qs("#tab-users").hidden = tab.dataset.tab !== "users";
       ui.qs("#tab-requests").hidden = tab.dataset.tab !== "requests";
       ui.qs("#tab-platform").hidden = tab.dataset.tab !== "platform";
+      ui.qs("#tab-withdrawals").hidden = tab.dataset.tab !== "withdrawals";
+      ui.qs("#tab-courses").hidden = tab.dataset.tab !== "courses";
       if (tab.dataset.tab === "platform") loadCommissionBoard();
+      if (tab.dataset.tab === "withdrawals") loadWithdrawals();
+      if (tab.dataset.tab === "courses") loadCoursesBoard();
     });
+  });
+
+
+  /* ------------------------------ طلبات السحب ------------------------------ */
+  async function loadWithdrawals() {
+    const pendingBox = ui.qs("#wdPending");
+    const historyBox = ui.qs("#wdHistory");
+    let board;
+    try {
+      board = await api.managerWithdrawalsBoard();
+    } catch (err) {
+      pendingBox.innerHTML = `<div class="empty">${ui.icon("chart")}<strong>تعذّر التحميل</strong>${ui.esc(err.message || "")}</div>`;
+      return;
+    }
+    const pending = board.pending || [];
+    const badge = ui.qs("#wdCount");
+    if (badge) { badge.hidden = !pending.length; badge.textContent = String(pending.length); }
+
+    pendingBox.innerHTML = pending.length ? pending.map((w) => `
+      <div class="row row--between" style="border-bottom:1px solid var(--line);padding:.6rem 0;gap:.6rem;align-items:flex-start">
+        <div>
+          <strong class="small">${ui.esc(w.teacherName)}</strong>
+          <div class="tiny muted">مبلغ ${money(w.amount)} · المتاح عنده ${money(w.teacherDue)}</div>
+          <div class="tiny muted" dir="ltr">محفظة: ${ui.esc(w.wallet)}</div>
+          <div class="tiny muted">${ui.fmtDateTime(w.requestedAt)}</div>
+        </div>
+        <div class="row" style="gap:.4rem;flex-wrap:wrap;justify-content:flex-end">
+          <button class="btn btn--ok btn--sm" type="button" data-wd-approve="${ui.esc(w.id)}">تم التحويل</button>
+          <button class="btn btn--danger btn--sm" type="button" data-wd-reject="${ui.esc(w.id)}">رفض</button>
+        </div>
+      </div>`).join("") : `<div class="empty">${ui.icon("chart")}<strong>مفيش طلبات سحب</strong>طلبات المعلمين هتظهر هنا.</div>`;
+
+    const history = board.history || [];
+    historyBox.innerHTML = history.length ? history.map((w) => `
+      <div class="row row--between" style="border-bottom:1px solid var(--line);padding:.45rem 0">
+        <div><strong class="small">${ui.esc(w.teacherName)}</strong>
+          <div class="tiny muted">${money(w.amount)}${w.reference ? ` · مرجع ${ui.esc(w.reference)}` : ""}</div></div>
+        <div style="text-align:end">
+          <span class="badge badge--${w.status === "approved" ? "active" : "rejected"}">${w.status === "approved" ? "اتحوّل" : "مرفوض"}</span>
+          <div class="tiny muted">${ui.fmtDateTime(w.requestedAt)}</div></div>
+      </div>`).join("") : `<p class="small muted">مفيش طلبات قديمة.</p>`;
+  }
+
+  ui.qs("#wdRefresh")?.addEventListener("click", loadWithdrawals);
+
+  /* ------------------------------ الكورسات ------------------------------ */
+  async function loadCoursesBoard() {
+    const pendingBox = ui.qs("#coursePending");
+    const listBox = ui.qs("#courseList");
+    let board;
+    try {
+      board = await api.managerCoursesBoard();
+    } catch (err) {
+      pendingBox.innerHTML = `<div class="empty">${ui.icon("book")}<strong>تعذّر التحميل</strong>${ui.esc(err.message || "")}</div>`;
+      return;
+    }
+    const pending = board.pending || [];
+    const badge = ui.qs("#courseCount");
+    if (badge) { badge.hidden = !pending.length; badge.textContent = String(pending.length); }
+
+    pendingBox.innerHTML = pending.length ? pending.map((p) => `
+      <div class="row row--between" style="border-bottom:1px solid var(--line);padding:.55rem 0;gap:.6rem;align-items:flex-start">
+        <div>
+          <strong class="small">${ui.esc(p.studentName)}</strong>
+          <div class="tiny muted">${ui.esc(p.courseTitle)} · المعلم ${ui.esc(p.teacherName)} · ${money(p.amount)}</div>
+          <div class="tiny muted">${ui.fmtDateTime(p.submittedAt)}</div>
+        </div>
+        <div class="row" style="gap:.4rem;flex-wrap:wrap;justify-content:flex-end">
+          ${p.proofPath ? `<button class="btn btn--ghost btn--sm" type="button" data-comm-proof="${ui.esc(p.proofPath)}">صورة التحويل</button>` : ""}
+          <button class="btn btn--ok btn--sm" type="button" data-comm-confirm="${ui.esc(p.id)}">تأكيد</button>
+          <button class="btn btn--danger btn--sm" type="button" data-comm-reject="${ui.esc(p.id)}">رفض</button>
+        </div>
+      </div>`).join("") : `<div class="empty">${ui.icon("book")}<strong>مفيش شراء مستني</strong>شراء الطلاب للكورسات هيتأكد من هنا.</div>`;
+
+    const courses = board.courses || [];
+    listBox.innerHTML = courses.length ? `<div class="table-wrap"><table class="table">
+      <thead><tr><th>الكورس</th><th>المعلم</th><th>السعر</th><th>طلاب</th><th>مبيعات</th><th>نصيب المنصة</th><th>الحالة</th></tr></thead>
+      <tbody>${courses.map((c) => `<tr>
+        <td data-label="الكورس"><strong class="small">${ui.esc(c.title)}</strong></td>
+        <td data-label="المعلم"><span class="small">${ui.esc(c.teacherName)}</span></td>
+        <td data-label="السعر"><span class="small">${ui.priceLabel(c.price)}</span></td>
+        <td data-label="طلاب">${Number(c.students || 0)}</td>
+        <td data-label="مبيعات">${money(c.sales)}</td>
+        <td data-label="نصيب المنصة">${money(c.platformShare)}</td>
+        <td data-label="الحالة">${c.isPublished ? '<span class="badge badge--active">منشور</span>' : '<span class="badge badge--pending">مسودة</span>'}</td>
+      </tr>`).join("")}</tbody></table></div>` : `<div class="empty">${ui.icon("book")}<strong>مفيش كورسات</strong>لسه مفيش معلم نشر كورس.</div>`;
+  }
+
+  ui.qs("#courseRefresh")?.addEventListener("click", loadCoursesBoard);
+
+  document.addEventListener("click", async (e) => {
+    const approve = e.target.closest("[data-wd-approve]");
+    const reject = e.target.closest("[data-wd-reject]");
+    if (!approve && !reject) return;
+    const btn = approve || reject;
+    const id = approve ? approve.dataset.wdApprove : reject.dataset.wdReject;
+    let ref = null;
+    if (approve) {
+      ref = prompt("رقم عملية التحويل (اختياري)؟", "");
+      if (ref === null) return;
+      if (!confirm("متأكد إنك حوّلت المبلغ للمعلم؟")) return;
+    }
+    ui.setBusy(btn, true, "…");
+    try {
+      await api.decideWithdrawal(id, !!approve, ref || null);
+      await loadWithdrawals();
+      ui.toast(approve ? "اتسجل التحويل" : "اترفض الطلب ورجع المبلغ للمتاح", "ok", 4000);
+    } catch (err) {
+      ui.toast(err.message || "تعذّر تحديث الطلب", "err");
+      ui.setBusy(btn, false);
+    }
   });
 
   /* ------------------------------ الاشتراكات والعمولة ------------------------------ */
@@ -184,6 +299,7 @@ if (session) {
       try {
         await api.confirmPayment(id, !!confirmBtn, "");
         await loadCommissionBoard();
+        if (ui.qs("#tab-courses") && !ui.qs("#tab-courses").hidden) await loadCoursesBoard();
         ui.toast(confirmBtn ? "تم تأكيد الدفع وتفعيل الاشتراك" : "تم رفض الدفعة", "ok", 4000);
       } catch (err) {
         ui.toast(err.message || "تعذّر تحديث الدفعة", "err");
