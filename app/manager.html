@@ -40,6 +40,9 @@
           <button class="tab" type="button" data-tab="requests" role="tab">
             طلبات الانضمام <span class="count" id="reqCount" hidden>0</span>
           </button>
+          <button class="tab" type="button" data-tab="platform" role="tab">
+            اشتراكات المعلمين <span class="count" id="platCount" hidden>0</span>
+          </button>
         </div>
 
         <!-- تاب المستخدمين -->
@@ -94,6 +97,39 @@
             </div>
             <div id="requestsList">
               <div class="skeleton" style="width:50%"></div>
+            </div>
+          </div>
+        </section>
+        <!-- اشتراكات المعلمين في المنصة -->
+        <section id="tab-platform" hidden>
+          <div class="card" style="margin-bottom:1rem">
+            <div class="card__head">
+              <div>
+                <h3>باقات المنصة وأسعارها</h3>
+                <p class="muted small">دي الأسعار اللي المعلم بيشوفها. عدّل السعر أو المدة واحفظ.</p>
+              </div>
+            </div>
+            <div id="platPlans"></div>
+          </div>
+
+          <div class="card" style="margin-bottom:1rem">
+            <div class="card__head">
+              <div>
+                <h3>طلبات اشتراك المعلمين</h3>
+                <p class="muted small">راجع صورة التحويل وأكّد أو ارفض.</p>
+              </div>
+              <button class="btn btn--ghost btn--sm" type="button" id="platRefresh">تحديث</button>
+            </div>
+            <div id="platPayments"></div>
+          </div>
+
+          <div class="card">
+            <div class="card__head"><div><h3>اشتراكات المعلمين</h3></div></div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th>المعلم</th><th>الباقة</th><th>من</th><th>لحد</th><th>الحالة</th></tr></thead>
+                <tbody id="platSubs"></tbody>
+              </table>
             </div>
           </div>
         </section>
