@@ -43,6 +43,12 @@
           <button class="tab" type="button" data-tab="platform" role="tab">
             الاشتراكات والعمولة <span class="count" id="platCount" hidden>0</span>
           </button>
+          <button class="tab" type="button" data-tab="withdrawals" role="tab">
+            طلبات السحب <span class="count" id="wdCount" hidden>0</span>
+          </button>
+          <button class="tab" type="button" data-tab="courses" role="tab">
+            الكورسات <span class="count" id="courseCount" hidden>0</span>
+          </button>
         </div>
 
         <!-- تاب المستخدمين -->
@@ -100,6 +106,38 @@
             </div>
           </div>
         </section>
+        <!-- طلبات السحب -->
+        <section id="tab-withdrawals" hidden>
+          <div class="card" style="margin-bottom:1rem">
+            <div class="card__head">
+              <div><h3>طلبات سحب مستنية</h3>
+                <p class="muted small">حوّل المبلغ على محفظة المعلم، وبعدها وافق واكتب رقم العملية.</p></div>
+              <button class="btn btn--ghost btn--sm" type="button" id="wdRefresh">تحديث</button>
+            </div>
+            <div id="wdPending"></div>
+          </div>
+          <div class="card">
+            <div class="card__head"><div><h3>آخر الطلبات</h3></div></div>
+            <div id="wdHistory"></div>
+          </div>
+        </section>
+
+        <!-- الكورسات -->
+        <section id="tab-courses" hidden>
+          <div class="card" style="margin-bottom:1rem">
+            <div class="card__head">
+              <div><h3>شراء كورسات مستني التأكيد</h3>
+                <p class="muted small">زي الاشتراكات: راجع صورة التحويل وأكّد عشان الكورس يفتح للطالب.</p></div>
+              <button class="btn btn--ghost btn--sm" type="button" id="courseRefresh">تحديث</button>
+            </div>
+            <div id="coursePending"></div>
+          </div>
+          <div class="card">
+            <div class="card__head"><div><h3>كل الكورسات</h3></div></div>
+            <div id="courseList"></div>
+          </div>
+        </section>
+
         <!-- الاشتراكات والعمولة -->
         <section id="tab-platform" hidden>
           <div class="grid grid--2" style="margin-bottom:1rem">
