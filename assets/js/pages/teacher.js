@@ -875,8 +875,59 @@ if (session) {
       </div>`).join("");
   }
 
+  /* --------------------------- البث المباشر --------------------------- */
+  async function renderLive() {
+    const box = ui.qs("#liveBody");
+    const badge = ui.qs("#liveBadge");
+    if (!box) return;
+    if (!currentId) {
+      if (badge) badge.innerHTML = "";
+      box.innerHTML = '<p class="small muted" style="margin:0">اختار فصل الأول عشان تقدر تبدأ بث.</p>';
+      return;
+    }
+    try {
+      const st = await api.liveSessionStatus(currentId);
+      if (!st || !st.active) {
+        if (badge) badge.innerHTML = '<span class="badge">مقفول</span>';
+        box.innerHTML = `
+          <div class="row row--between" style="align-items:center;gap:.6rem;flex-wrap:wrap">
+            <p class="small muted" style="margin:0">مفيش بث شغال في الفصل ده. لما تبدأ، الطلاب بيدخلوا بكود من 6 أرقام.</p>
+            <button class="btn btn--ok btn--sm" type="button" data-live-start>ابدأ بث</button>
+          </div>`;
+        return;
+      }
+      const link = `https://meet.jit.si/${st.room}`;
+      if (badge) badge.innerHTML = '<span class="badge badge--active">شغال دلوقتي</span>';
+      box.innerHTML = `
+        <div class="notice notice--ok small" style="margin-bottom:.6rem">
+          <span data-icon="info"></span>
+          <div>البث بدأ ${ui.fmtDateTime(st.startedAt)} — ادّي الطلاب الكود.</div>
+        </div>
+        <div class="row" style="gap:1rem;flex-wrap:wrap">
+          <div style="min-width:170px">
+            <div class="tiny muted">كود الدخول</div>
+            <div dir="ltr" style="font-size:1.9rem;font-weight:800;letter-spacing:.4rem;line-height:1.2">${ui.esc(st.code || "")}</div>
+          </div>
+          <div style="flex:1;min-width:200px">
+            <div class="tiny muted">لينك الغرفة</div>
+            <div class="small" dir="ltr" style="word-break:break-all">${ui.esc(link)}</div>
+          </div>
+        </div>
+        <div class="row" style="gap:.4rem;margin-top:.8rem;flex-wrap:wrap">
+          <button class="btn btn--primary btn--sm" type="button" data-live-copy="${ui.esc(st.code || "")}|${ui.esc(link)}">نسخ الكود واللينك</button>
+          <a class="btn btn--ghost btn--sm" href="${ui.esc(link)}" target="_blank" rel="noopener">افتح الغرفة في تاب جديد</a>
+          <button class="btn btn--ghost btn--sm" type="button" data-live-attend="${ui.esc(st.sessionId)}">الحضور</button>
+          <button class="btn btn--danger btn--sm" type="button" data-live-end="${ui.esc(st.sessionId)}">إنهاء البث</button>
+        </div>
+        <div id="liveAttend" style="margin-top:.7rem"></div>`;
+    } catch (err) {
+      box.innerHTML = `<p class="small muted" style="margin:0">${ui.esc(err.message || "تعذّر تحميل حالة البث")}</p>`;
+    }
+  }
+
   /* ------------------------------ الحصص ------------------------------ */
   function renderSessions() {
+    renderLive();
     const box = ui.qs("#sessionsList");
     if (!sessions.length) {
       box.innerHTML = `<div class="empty">${ui.icon("clock")}<strong>مفيش حصص</strong>ضيف حصة بموعدها، وابدأها في وقتها.</div>`;
@@ -1559,6 +1610,67 @@ if (session) {
       } catch (err) {
         ui.toast(err.message || "تعذّر تحديث الطلب", "err");
         ui.setBusy(btn, false);
+      }
+      return;
+    }
+
+    const liveStart = t.closest("[data-live-start]");
+    if (liveStart) {
+      ui.setBusy(liveStart, true, "بيبدأ…");
+      try {
+        await api.startLiveSession(currentId);
+        await renderLive();
+        ui.toast("البث بدأ — الكود ظاهر تحت", "ok");
+      } catch (err) {
+        ui.toast(err.message || "تعذّر بدء البث", "err");
+        ui.setBusy(liveStart, false);
+      }
+      return;
+    }
+
+    const liveCopy = t.closest("[data-live-copy]");
+    if (liveCopy) {
+      const [code, link] = String(liveCopy.dataset.liveCopy || "").split("|");
+      const text = `كود دخول الحصة: ${code}\nلينك الغرفة: ${link}`;
+      try {
+        await navigator.clipboard.writeText(text);
+        ui.toast("اتنسخ — ابعته للطلاب", "ok");
+      } catch (err) {
+        ui.toast(`الكود: ${code} — اللينك: ${link}`, "info", 9000);
+      }
+      return;
+    }
+
+    const liveAttend = t.closest("[data-live-attend]");
+    if (liveAttend) {
+      const box = ui.qs("#liveAttend");
+      ui.setBusy(liveAttend, true, "…");
+      try {
+        const rows = await api.liveSessionAttendance(liveAttend.dataset.liveAttend);
+        box.innerHTML = rows.length
+          ? `<div class="small muted" style="margin-bottom:.3rem">الحضور (${rows.length})</div>` +
+            rows.map((r) => `<div class="row row--between small" style="border-bottom:1px solid var(--line);padding:.35rem 0">
+              <span>${ui.esc(r.full_name || "طالب")}</span>
+              <span class="tiny muted">${ui.fmtDateTime(r.joined_at)}</span></div>`).join("")
+          : '<p class="small muted" style="margin:0">لسه محدش دخل.</p>';
+      } catch (err) {
+        ui.toast(err.message || "تعذّر تحميل الحضور", "err");
+      }
+      ui.setBusy(liveAttend, false);
+      return;
+    }
+
+    const liveEnd = t.closest("[data-live-end]");
+    if (liveEnd) {
+      if (!confirm("إنهاء البث؟ الكود هيبطّل والطلاب هيخرجوا.")) return;
+      ui.setBusy(liveEnd, true, "…");
+      try {
+        await api.endLiveSession(liveEnd.dataset.liveEnd);
+        await renderLive();
+        ui.toast("البث اتقفل", "ok");
+      } catch (err) {
+        ui.toast(err.message || "تعذّر إنهاء البث", "err");
+        ui.setBusy(liveEnd, false);
       }
       return;
     }
