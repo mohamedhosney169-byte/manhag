@@ -430,13 +430,17 @@ export function createSupabaseBackend(config) {
 
     async saveSettings(patch) {
       const { data: session } = await client.auth.getSession();
-      const { error } = await client.from("platform_settings").upsert({
-        id: true,
-        free_mode: !!patch.freeMode,
-        free_mode_note: patch.freeModeNote ?? null,
-        updated_at: new Date().toISOString(),
-        updated_by: session?.session?.user?.id || null
-      });
+      // الصف الوحيد (id = true) بيتعمل تلقائي من schema.sql، فالتحديث هنا update
+      // مش upsert: الجدول مفيهوش INSERT policy للمستخدم العادي.
+      const { error } = await client
+        .from("platform_settings")
+        .update({
+          free_mode: !!patch.freeMode,
+          free_mode_note: patch.freeModeNote ?? null,
+          updated_at: new Date().toISOString(),
+          updated_by: session?.session?.user?.id || null
+        })
+        .eq("id", true);
       if (error) throw mapError(error);
       return this.getSettings();
     },
