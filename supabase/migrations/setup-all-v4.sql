@@ -1,6 +1,7 @@
 -- ملف واحد بيشغّل كل المراحل مع بعض: المرحلة 2 (أدوات المعلم)، المرحلة 3 (الطالب وولي الأمر والأرباح والجلسات)،
 -- المرحلة 4 (ملف المعلم العام، اشتراكات الطلاب، الدفع اليدوي، والشات المقيّد)،
--- والمرحلة 5 (عمولة المنصة على اشتراكات الطلاب: نسبة + مستحقات كل معلم + صرف + صفحة الرصيد وسجل الحركات).
+-- والمرحلة 5 (عمولة المنصة على اشتراكات الطلاب: نسبة + مستحقات كل معلم + صرف + صفحة الرصيد وسجل الحركات
+--  + ملف الطالب الشخصي للمعلم والمدير وولي الأمر).
 -- الترتيب مهم: شغّله من أوله لآخره مرة واحدة في SQL Editor. آمن لو اتشغّل أكتر من مرة.
 
 -- ============================================================================
@@ -2058,7 +2059,8 @@ set check_function_bodies = on;
 --    teacher_payouts                             سجل تحويلات المنصة للمعلمين
 --  + دوال: set_platform_commission_pct, confirm_payment (نسخة المدير),
 --    manager_commission_board, record_teacher_payout, teacher_commission_summary,
---    wallet_summary (ملخص الرصيد لكل دور), wallet_ledger (سجل الحركات)
+--    wallet_summary (ملخص الرصيد لكل دور), wallet_ledger (سجل الحركات),
+--    student_profile (ملف الطالب الشخصي بصلاحيات محددة)
 -- ---------------------------------------------------------------------------
 set check_function_bodies = off;
 
@@ -2411,6 +2413,7 @@ begin
       select jsonb_agg(row_to_json(x) order by x."submittedAt" desc)
       from (
         select pm.id, pm.kind, pm.amount, pm.status,
+               pm.student_id as "studentId",
                pm.platform_pct as "platformPct",
                pm.platform_share as "platformShare",
                pm.teacher_share as "teacherShare",
@@ -2835,6 +2838,147 @@ end;
 $$;
 
 grant execute on function public.wallet_ledger(text) to authenticated;
+
+-- 12) ملف الطالب الشخصي (للمعلم اللي له علاقة بالطالب، المدير، ولي الأمر) ----
+create or replace function public.student_profile(p_student uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid       uuid := auth.uid();
+  v_role      text;
+  v_rel       text;
+  v_st        public.profiles;
+  v_classes   jsonb;
+  v_grade     text;
+  v_sub       jsonb := null;
+  v_pay       jsonb := null;
+  v_email     text := null;
+  v_phone     text := null;
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select * into v_st from public.profiles where id = p_student;
+  if v_st.id is null or v_st.role is distinct from 'student' then
+    raise exception 'student_not_found';
+  end if;
+
+  select role into v_role from public.profiles where id = v_uid;
+
+  if public.is_manager() then
+    v_rel := 'manager';
+  elsif v_uid = p_student then
+    v_rel := 'self';
+  elsif exists (
+    select 1 from public.class_members m
+    join public.classes c on c.id = m.class_id
+    where m.student_id = p_student and c.teacher_id = v_uid
+  ) or exists (
+    select 1 from public.subscription_requests sr
+    where sr.student_id = p_student and sr.teacher_id = v_uid
+  ) or exists (
+    select 1 from public.teacher_subscriptions ts
+    where ts.student_id = p_student and ts.teacher_id = v_uid
+  ) then
+    v_rel := 'teacher';
+  elsif exists (
+    select 1 from public.parent_links pl
+    where pl.parent_id = v_uid and pl.student_id = p_student and pl.status = 'approved'
+  ) then
+    v_rel := 'parent';
+  else
+    raise exception 'not_allowed';
+  end if;
+
+  -- الفصول: المعلم يشوف الفصول المشتركة بينه وبين الطالب بس
+  select coalesce(jsonb_agg(row_to_json(c) order by c."name"), '[]'::jsonb),
+         coalesce(string_agg(distinct nullif(c."gradeLevel", ''), ' · '), '')
+    into v_classes, v_grade
+  from (
+    select cl.id,
+           cl.name,
+           coalesce(cl.grade_level, '') as "gradeLevel",
+           (select min(m.joined_at) from public.class_members m
+             where m.class_id = cl.id and m.student_id = p_student) as "joinedAt",
+           coalesce(nullif(t.full_name, ''), t.username, 'معلم') as "teacherName"
+    from public.class_members m
+    join public.classes cl on cl.id = m.class_id
+    join public.profiles t on t.id = cl.teacher_id
+    where m.student_id = p_student
+      and (v_rel <> 'teacher' or cl.teacher_id = v_uid)
+  ) c;
+
+  if v_rel in ('manager', 'self', 'parent') then
+    v_email := v_st.email;
+  end if;
+  if v_rel in ('manager', 'self', 'parent', 'teacher') then
+    v_phone := nullif(btrim(coalesce(v_st.phone, '')), '');
+  end if;
+
+  if v_rel = 'teacher' then
+    select jsonb_build_object(
+             'status', ts.status,
+             'kind', ts.kind,
+             'price', ts.price,
+             'startsOn', ts.starts_on,
+             'endsOn', ts.ends_on,
+             'renewals', ts.renewals,
+             'canChat', (ts.status = 'active' and (ts.ends_on is null or ts.ends_on >= current_date))
+           )
+      into v_sub
+      from public.teacher_subscriptions ts
+     where ts.teacher_id = v_uid and ts.student_id = p_student
+     limit 1;
+
+    select jsonb_build_object(
+             'count', count(*),
+             'confirmed', coalesce(sum(case when pm.status = 'confirmed' then pm.amount else 0 end), 0),
+             'pending', coalesce(sum(case when pm.status = 'submitted' then pm.amount else 0 end), 0),
+             'lastAt', max(pm.submitted_at)
+           )
+      into v_pay
+      from public.payments pm
+     where pm.teacher_id = v_uid and pm.student_id = p_student;
+  elsif v_rel in ('manager', 'parent', 'self') then
+    select jsonb_build_object(
+             'count', count(*),
+             'confirmed', coalesce(sum(case when pm.status = 'confirmed' then pm.amount else 0 end), 0),
+             'pending', coalesce(sum(case when pm.status = 'submitted' then pm.amount else 0 end), 0),
+             'lastAt', max(pm.submitted_at)
+           )
+      into v_pay
+      from public.payments pm
+     where pm.student_id = p_student;
+  end if;
+
+  return jsonb_build_object(
+    'relation', v_rel,
+    'id', v_st.id,
+    'fullName', coalesce(nullif(v_st.full_name, ''), v_st.username, 'طالب'),
+    'username', v_st.username,
+    'email', v_email,
+    'phone', v_phone,
+    'bio', coalesce(nullif(v_st.bio, ''), ''),
+    'photo', v_st.photo_url,
+    'joinedAt', v_st.created_at,
+    'gradeLevel', coalesce(v_grade, ''),
+    'status', v_st.status,
+    'classes', coalesce(v_classes, '[]'::jsonb),
+    'subscription', v_sub,
+    'payments', v_pay,
+    'activeSubs', coalesce((select count(*) from public.teacher_subscriptions ts
+                             where ts.student_id = p_student and ts.status = 'active'
+                               and (ts.ends_on is null or ts.ends_on >= current_date)), 0)
+  );
+end;
+$$;
+
+grant execute on function public.student_profile(uuid) to authenticated;
 
 -- إرجاع الإعداد الافتراضي بعد ما خلصنا
 set check_function_bodies = on;
