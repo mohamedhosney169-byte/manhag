@@ -539,6 +539,24 @@ export function createMockBackend() {
     async sendClassMessage() { throw fail("not-configured"); },
     async sendDirectMessage() { throw fail("not-configured"); },
 
+
+    /* ------------------------------ المرحلة 3 ------------------------------ */
+    async studentClasses() { return []; },
+    async listAssignments() { return []; },
+    async listMyExams() { return []; },
+    async myChildren() { return []; },
+    async listSessions() { return []; },
+    async childProgress() { return { exams: [], assignments: [] }; },
+    async submitAssignment() { throw fail("not-configured"); },
+    async submitExam() { throw fail("not-configured"); },
+    async requestParentLink() { throw fail("not-configured"); },
+    async approveParentLink() { throw fail("not-configured"); },
+    async teacherEarnings() { return { studentsCount: 0, payingStudents: 0, totalPaid: 0, teacherShare: 0, platformShare: 0, commissionMode: "none", teacherPct: 0 }; },
+    async recordSession() { return null; },
+    async revokeSession() { throw fail("not-configured"); },
+    async clearOldSessions() { return { deleted: 0 }; },
+    async markNotificationRead() { throw fail("not-configured"); },
+
     async resetDemoData() {
       localStorage.removeItem(DB_KEY);
       localStorage.removeItem(SESSION_KEY);

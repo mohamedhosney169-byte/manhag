@@ -188,6 +188,8 @@ function navItems(role) {
     { key: "manager", href: "manager.html", label: "لوحة المدير", icon: "shield", roles: ["manager"] },
     { key: "subscriptions", href: "subscriptions.html", label: "الاشتراكات", icon: "chart", roles: ["manager"] },
     { key: "teacher", href: "teacher.html", label: "لوحة المعلم", icon: "book", roles: ["teacher", "manager"] },
+    { key: "student", href: "student.html", label: "لوحة الطالب", icon: "cap", roles: ["student", "teacher", "manager"] },
+    { key: "parent", href: "parent.html", label: "لوحة ولي الأمر", icon: "users", roles: ["parent", "manager"] },
     { key: "profile", href: "profile.html", label: "ملفي الشخصي", icon: "user" },
     { key: "settings", href: "settings.html", label: "الإعدادات", icon: "settings" },
     { key: "support", href: "support.html", label: "الدعم الفني", icon: "help" },

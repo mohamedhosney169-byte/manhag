@@ -930,6 +930,238 @@ export function createSupabaseBackend(config) {
       return { id: data.id };
     },
 
+    /* ==========================================================================
+       المرحلة 3 — الطالب، ولي الأمر، أرباح المعلم، الجلسات
+       ========================================================================== */
+
+    /* ------------------------------ الطالب ------------------------------ */
+    async studentClasses() {
+      const { data, error } = await client.from("classes")
+        .select("id, name, description, grade_level, teacher_id").order("name");
+      if (error) throw mapError(error);
+      const teacherIds = [...new Set((data || []).map((c) => c.teacher_id))];
+      let teachers = {};
+      if (teacherIds.length) {
+        const { data: t } = await client.from("profiles").select("id, full_name, specialization").in("id", teacherIds);
+        (t || []).forEach((p) => { teachers[p.id] = p; });
+      }
+      return (data || []).map((c) => ({
+        id: c.id, name: c.name, description: c.description || "", gradeLevel: c.grade_level || "",
+        teacherId: c.teacher_id,
+        teacherName: teachers[c.teacher_id]?.full_name || "",
+        teacherSpecialization: teachers[c.teacher_id]?.specialization || ""
+      }));
+    },
+
+    async listAssignments(classId) {
+      const { data, error } = await client.from("assignments").select("*")
+        .eq("class_id", classId).order("created_at", { ascending: false });
+      if (error) throw mapError(error);
+      const ids = (data || []).map((a) => a.id);
+      let mine = [];
+      if (ids.length) {
+        const { data: subs } = await client.from("assignment_submissions").select("*").in("assignment_id", ids);
+        mine = subs || [];
+      }
+      const byId = {};
+      mine.forEach((s) => { byId[s.assignment_id] = s; });
+      return (data || []).map((a) => ({
+        id: a.id, classId: a.class_id, lessonId: a.lesson_id, title: a.title,
+        description: a.description || "", dueAt: a.due_at, maxScore: Number(a.max_score),
+        createdAt: a.created_at ? new Date(a.created_at).getTime() : null,
+        mySubmission: byId[a.id] ? {
+          body: byId[a.id].body || "", score: byId[a.id].score, feedback: byId[a.id].feedback || "",
+          submittedAt: byId[a.id].submitted_at, filePath: byId[a.id].file_path, fileName: byId[a.id].file_name,
+          status: byId[a.id].status
+        } : null
+      }));
+    },
+
+    async submitAssignment({ assignmentId, classId, body, file }) {
+      const { data: session } = await client.auth.getSession();
+      const uid = session?.session?.user?.id;
+      if (!uid) throw fail("لازم تسجّل دخول الأول");
+      let path = null, name = null;
+      if (file) {
+        const safe = String(file.name || "file").replace(/[^\w.\-\u0600-\u06FF]+/g, "_").slice(-80);
+        path = `${classId}/${uid}/${Date.now()}-${safe}`;
+        name = file.name;
+        const { error: upErr } = await client.storage.from("submissions")
+          .upload(path, file, { upsert: true, contentType: file.type || "application/octet-stream" });
+        if (upErr) throw mapError(upErr);
+      }
+      const { error } = await client.from("assignment_submissions").upsert({
+        assignment_id: assignmentId, student_id: uid, body: body || null,
+        file_path: path, file_name: name, submitted_at: new Date().toISOString(), status: "submitted"
+      }, { onConflict: "assignment_id,student_id" });
+      if (error) throw mapError(error);
+      return { assignmentId };
+    },
+
+    async listMyExams() {
+      const { data, error } = await client.from("exams").select("*")
+        .eq("is_published", true).order("created_at", { ascending: false });
+      if (error) throw mapError(error);
+      const ids = (data || []).map((e) => e.id);
+      let questions = [], attempts = [];
+      if (ids.length) {
+        const [{ data: q }, { data: at }] = await Promise.all([
+          client.from("exam_questions").select("*").in("exam_id", ids),
+          client.from("exam_attempts").select("*").in("exam_id", ids)
+        ]);
+        questions = q || []; attempts = at || [];
+      }
+      return (data || []).map((e) => {
+        const qs = questions.filter((q) => q.exam_id === e.id).sort((a, b) => a.sort_order - b.sort_order);
+        const at = attempts.find((a) => a.exam_id === e.id) || null;
+        return {
+          id: e.id, classId: e.class_id, title: e.title, description: e.description || "",
+          opensAt: e.opens_at, closesAt: e.closes_at, durationMinutes: e.duration_minutes,
+          questions: qs.map((q) => ({
+            id: q.id, question: q.question, options: q.options || [], points: Number(q.points)
+          })),
+          totalPoints: qs.reduce((s, q) => s + Number(q.points || 0), 0),
+          attempt: at ? {
+            score: Number(at.score), totalPoints: Number(at.total_points),
+            submittedAt: at.submitted_at, answers: at.answers || {}
+          } : null
+        };
+      });
+    },
+
+    async submitExam(examId, answers) {
+      const { data, error } = await client.rpc("submit_exam", { p_exam_id: examId, p_answers: answers });
+      if (error) throw mapError(error);
+      return { score: Number(data) };
+    },
+
+    /* ------------------------------ ولي الأمر ------------------------------ */
+    async requestParentLink(identifier) {
+      const { data, error } = await client.rpc("request_parent_link", { p_identifier: identifier });
+      if (error) throw mapError(error);
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row) throw fail("مفيش طالب بالاسم ده");
+      return { studentId: row.student_id, fullName: row.full_name, status: row.status };
+    },
+
+    async myChildren() {
+      const { data: session } = await client.auth.getSession();
+      const uid = session?.session?.user?.id;
+      if (!uid) return [];
+      const { data, error } = await client.from("parent_links").select("*").eq("parent_id", uid);
+      if (error) throw mapError(error);
+      const ids = (data || []).map((l) => l.student_id);
+      if (!ids.length) return [];
+      const { data: kids } = await client.from("profiles")
+        .select("id, full_name, username, email, grade_level:specialization").in("id", ids);
+      const byId = {};
+      (kids || []).forEach((k) => { byId[k.id] = k; });
+      return (data || []).map((l) => ({
+        studentId: l.student_id, status: l.status,
+        requestedAt: l.requested_at ? new Date(l.requested_at).getTime() : null,
+        fullName: byId[l.student_id]?.full_name || "",
+        username: byId[l.student_id]?.username || "",
+        email: byId[l.student_id]?.email || ""
+      }));
+    },
+
+    async approveParentLink(studentId) {
+      const { data: session } = await client.auth.getSession();
+      const uid = session?.session?.user?.id;
+      const { error } = await client.from("parent_links")
+        .update({ status: "approved", approved_at: new Date().toISOString() })
+        .eq("student_id", uid || studentId).eq("parent_id", studentId);
+      if (error) throw mapError(error);
+      return { studentId };
+    },
+
+    async childProgress(studentId) {
+      const [{ data: attempts }, { data: subs }, { data: exams }] = await Promise.all([
+        client.from("exam_attempts").select("*").eq("student_id", studentId),
+        client.from("assignment_submissions").select("*").eq("student_id", studentId),
+        client.from("exams").select("id, title, total:exam_questions(points)")
+      ]);
+      const examTitles = {};
+      (exams || []).forEach((e) => { examTitles[e.id] = e.title; });
+      return {
+        exams: (attempts || []).map((a) => ({
+          title: examTitles[a.exam_id] || "اختبار", score: Number(a.score),
+          totalPoints: Number(a.total_points), submittedAt: a.submitted_at
+        })),
+        assignments: (subs || []).map((s) => ({
+          title: s.assignment_id, score: s.score === null ? null : Number(s.score),
+          status: s.status, submittedAt: s.submitted_at, feedback: s.feedback || ""
+        }))
+      };
+    },
+
+    /* ------------------------------ أرباح المعلم ------------------------------ */
+    async teacherEarnings() {
+      const { data, error } = await client.rpc("teacher_earnings");
+      if (error) throw mapError(error);
+      const r = Array.isArray(data) ? data[0] : data;
+      return {
+        studentsCount: Number(r?.students_count || 0),
+        payingStudents: Number(r?.paying_students || 0),
+        totalPaid: Number(r?.total_paid || 0),
+        teacherShare: Number(r?.teacher_share || 0),
+        platformShare: Number(r?.platform_share || 0),
+        commissionMode: r?.commission_mode || "none",
+        teacherPct: Number(r?.teacher_pct || 0)
+      };
+    },
+
+    /* ------------------------------ سجل الجلسات ------------------------------ */
+    async recordSession(deviceLabel) {
+      const { data: session } = await client.auth.getSession();
+      const uid = session?.session?.user?.id;
+      if (!uid) return null;
+      const { data, error } = await client.from("login_sessions")
+        .insert({ user_id: uid, device: deviceLabel, user_agent: navigator.userAgent.slice(0, 300) })
+        .select("id").single();
+      if (error) { console.warn("session log:", error.message); return null; }
+      return { id: data.id };
+    },
+
+    async listSessions() {
+      const { data: session } = await client.auth.getSession();
+      const uid = session?.session?.user?.id;
+      if (!uid) return [];
+      const { data, error } = await client.from("login_sessions").select("*")
+        .eq("user_id", uid).order("created_at", { ascending: false }).limit(50);
+      if (error) throw mapError(error);
+      return (data || []).map((s) => ({
+        id: s.id, device: s.device || "", userAgent: s.user_agent || "",
+        createdAt: s.created_at ? new Date(s.created_at).getTime() : null,
+        revokedAt: s.revoked_at ? new Date(s.revoked_at).getTime() : null
+      }));
+    },
+
+    async revokeSession(id) {
+      const { error } = await client.from("login_sessions")
+        .update({ revoked_at: new Date().toISOString() }).eq("id", id);
+      if (error) throw mapError(error);
+      return { id };
+    },
+
+    async clearOldSessions() {
+      const { data: session } = await client.auth.getSession();
+      const uid = session?.session?.user?.id;
+      if (!uid) return { deleted: 0 };
+      const cutoff = new Date(Date.now() - 30 * 86400000).toISOString();
+      const { data, error } = await client.from("login_sessions")
+        .delete().eq("user_id", uid).lt("created_at", cutoff).select("id");
+      if (error) throw mapError(error);
+      return { deleted: (data || []).length };
+    },
+
+    async markNotificationRead(id) {
+      const { error } = await client.from("notifications")
+        .update({ read_at: new Date().toISOString() }).eq("id", id);
+      if (error) throw mapError(error);
+      return { id };
+    },
+
     /* ------------------------------ الدعم الفني ------------------------------ */
     async createTicket({ subject, category, message }) {
       const { data: session } = await client.auth.getSession();
