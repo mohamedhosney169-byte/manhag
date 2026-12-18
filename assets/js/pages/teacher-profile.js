@@ -20,7 +20,7 @@ if (session) {
   let chatTimer = null;
   const isStudent = me.role === "student";
 
-  const money = (n) => `${Number(n || 0).toLocaleString("ar-EG")} جنيه`;
+  const money = (n) => `${Number(n || 0).toLocaleString("en-US")} جنيه`;
   const kindLabel = (k) => (k === "session" ? "الحصة" : "المحتوى");
   const statusBadge = (st) => {
     if (st === "active") return '<span class="badge badge--active">اشتراك ساري</span>';

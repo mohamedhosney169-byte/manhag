@@ -236,7 +236,7 @@ if (session) {
     const box = ui.qs("#commCard");
     if (!box || !commission) return;
     const c = commission;
-    const money = (n) => `${Number(n || 0).toLocaleString("ar-EG")} جنيه`;
+    const money = (n) => `${Number(n || 0).toLocaleString("en-US")} جنيه`;
     const payments = (c.payments || []).slice(0, 12);
 
     box.innerHTML = `

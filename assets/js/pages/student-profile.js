@@ -16,7 +16,7 @@ if (session) {
   ui.hydrateIcons();
 
   const body = () => ui.qs("#profileBody");
-  const money = (n) => `${Number(n || 0).toLocaleString("ar-EG")} جنيه`;
+  const money = (n) => `${Number(n || 0).toLocaleString("en-US")} جنيه`;
   const kindText = (k) => (k === "session" ? "حصة" : "محتوى");
 
   function shellError(title, message) {

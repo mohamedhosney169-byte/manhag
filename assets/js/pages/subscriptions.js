@@ -26,7 +26,7 @@ if (session) {
   function money(value, currency = "EGP") {
     const n = Number(value || 0);
     const rounded = Math.round(n * 100) / 100;
-    return `${rounded.toLocaleString("ar-EG")} ${CURRENCY[currency] || currency}`;
+    return `${rounded.toLocaleString("en-US")} ${CURRENCY[currency] || currency}`;
   }
 
   function localISO(date = new Date()) {

@@ -20,7 +20,7 @@ if (session) {
   });
   ui.hydrateIcons();
 
-  const money = (n) => `${Number(n || 0).toLocaleString("ar-EG")} جنيه`;
+  const money = (n) => `${Number(n || 0).toLocaleString("en-US")} جنيه`;
   const kindText = (k) => (k === "session" ? "حصة" : "محتوى");
   const statusMeta = {
     pending: { label: "معلّق", cls: "pending" },

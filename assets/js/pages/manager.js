@@ -39,7 +39,7 @@ if (session) {
 
   /* ------------------------------ الاشتراكات والعمولة ------------------------------ */
   let commBoard = { pct: 20, wallet: "", totals: {}, teachers: [], pending: [], payouts: [] };
-  const money = (n) => `${Number(n || 0).toLocaleString("ar-EG")} جنيه`;
+  const money = (n) => `${Number(n || 0).toLocaleString("en-US")} جنيه`;
 
   async function loadCommissionBoard() {
     try {
