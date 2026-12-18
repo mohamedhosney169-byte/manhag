@@ -51,6 +51,8 @@ function mapError(error) {
     [/invalid_pct/i, "النسبة لازم تكون من 0 لـ 100"],
     [/nothing_due/i, "مفيش مستحقات للمعلم ده"],
     [/invalid_filter/i, "فلتر غير معروف"],
+    [/not_allowed/i, "مالكش صلاحية تشوف ملف الطالب ده"],
+    [/student_not_found/i, "الطالب مش موجود"],
     [/not_authenticated/i, "لازم تسجّل دخول الأول"],
     [/JWT expired|invalid claim/i, "الجلسة انتهت، سجّل دخول تاني"],
     [/Failed to fetch|NetworkError/i, "مفيش اتصال بالإنترنت أو رابط قاعدة البيانات غلط"]
@@ -1347,6 +1349,12 @@ export function createSupabaseBackend(config) {
       const { data, error } = await client.rpc("teacher_commission_summary");
       if (error) throw mapError(error);
       return data || { total: 0, share: 0, platform: 0, paidOut: 0, due: 0, payments: [], payouts: [] };
+    },
+
+    async studentProfile(studentId) {
+      const { data, error } = await client.rpc("student_profile", { p_student: studentId });
+      if (error) throw mapError(error);
+      return data || null;
     },
 
     async walletSummary() {

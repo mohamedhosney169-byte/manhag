@@ -588,6 +588,7 @@ export function createMockBackend() {
     async recordTeacherPayout() { throw fail("not-configured"); },
     async teacherCommissionSummary() { return { total: 0, share: 0, platform: 0, paidOut: 0, due: 0, payments: [], payouts: [] }; },
     async walletSummary() { return { role: "other" }; },
+    async studentProfile() { return null; },
     async walletLedger() { return []; },
 
     async resetDemoData() {
