@@ -41,9 +41,9 @@ export const APP = {
   year: 2026,
 
   // بيانات التواصل اللي بتظهر في صفحة الدعم الفني وفي صفحة "من نحن"
-  supportEmail: "support@example.com",
-  supportWhatsApp: "",            // مثال: "201012345678" (بكود الدولة وبدون +)
-  supportPhone: "",               // مثال: "+20 101 234 5678"
+  supportEmail: "mohamedwygffh@gmail.com",
+  supportWhatsApp: "201063089918",            // مثال: "201012345678" (بكود الدولة وبدون +)
+  supportPhone: "+20 106 308 9918",               // مثال: "+20 101 234 5678"
 
   // أقل طول لكلمة المرور عند التسجيل (سوبابيز بيطلب 6 على الأقل)
   minPasswordLength: 6
