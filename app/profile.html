@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ملفي الشخصي — منهاج</title>
+  <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/styles.css">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("edu_theme");
+        if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+        else if (window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="app__main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page">
+        <div class="page__head">
+          <h1>ملفي الشخصي</h1>
+          <p class="muted">بياناتك اللي بتظهر للمدير، وتقدر تعدّلها في أي وقت</p>
+        </div>
+
+        <div class="grid grid--2">
+          <!-- البطاقة -->
+          <section class="card" id="summaryCard">
+            <div class="row" style="gap:1rem;align-items:center">
+              <div id="avatarSlot"></div>
+              <div class="grow">
+                <h2 id="nameSlot" style="margin:0">…</h2>
+                <div class="row" style="gap:.4rem;margin-top:.35rem">
+                  <span id="roleSlot"></span>
+                  <span id="statusSlot"></span>
+                </div>
+              </div>
+            </div>
+            <hr class="hr">
+            <div class="stack small">
+              <div class="row row--between"><span class="muted">اسم المستخدم</span><strong dir="ltr" id="usernameSlot">—</strong></div>
+              <div class="row row--between"><span class="muted">البريد الإلكتروني</span><strong dir="ltr" id="emailSlot" style="font-size:.82rem">—</strong></div>
+              <div class="row row--between"><span class="muted">تاريخ التسجيل</span><strong id="createdSlot">—</strong></div>
+            </div>
+          </section>
+
+          <!-- التعديل -->
+          <section class="card">
+            <div class="card__head">
+              <div>
+                <h2>تعديل البيانات</h2>
+                <p class="muted small">الاسم ورقم الموبايل والنبذة بس. الدور بيتغيّر من المدير.</p>
+              </div>
+            </div>
+            <form id="profileForm" novalidate>
+              <div class="field">
+                <label for="pFullName">الاسم الكامل</label>
+                <input class="input" id="pFullName" type="text" autocomplete="name" required>
+              </div>
+              <div class="field">
+                <label for="pPhone">رقم الموبايل</label>
+                <input class="input" id="pPhone" type="tel" dir="ltr" inputmode="tel" autocomplete="tel" placeholder="01xxxxxxxxx">
+              </div>
+              <div class="field">
+                <label for="pPhoto">لينك صورتك (اختياري)</label>
+                <input class="input" id="pPhoto" type="url" dir="ltr" placeholder="https://…">
+                <p class="hint">لو سِبته فاضي، هنعرض أول حرفين من اسمك.</p>
+              </div>
+              <div class="field">
+                <label for="pBio">نبذة عنك (اختياري)</label>
+                <textarea class="textarea" id="pBio" placeholder="مثال: معلم رياضيات للمرحلة الإعدادية…"></textarea>
+              </div>
+              <p class="formerror" id="profileError" hidden></p>
+              <div class="row row--end">
+                <button class="btn btn--primary" type="submit" id="saveBtn">حفظ التغييرات</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+  <div class="toasts" id="toasts"></div>
+  <script type="module" src="../assets/js/pages/profile.js"></script>
+</body>
+</html>

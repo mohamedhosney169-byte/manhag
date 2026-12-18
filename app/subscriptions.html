@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>الاشتراكات والعروض — منهاج</title>
+  <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/styles.css">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("edu_theme");
+        if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+        else if (window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="app__main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page">
+        <div class="page__head">
+          <h1>الاشتراكات والعروض</h1>
+          <p class="muted">الخطط، الخصومات، وتفعيل اشتراك أي شخص يدويًا</p>
+        </div>
+
+        <!-- مفتاح المنصة المجانية -->
+        <section class="card" id="freeCard" style="margin-bottom:1rem">
+          <div class="row row--between" style="align-items:flex-start;gap:1rem">
+            <div>
+              <h2 style="margin-bottom:.2rem">المنصة مجانية</h2>
+              <p class="muted small" style="margin:0">
+                لمّا يكون المفتاح ده مفتوح، كل المستخدمين بيدخلوا كل حاجة مجانًا فورًا، والاشتراكات بتتوقف عن الحساب.
+                اقفله عشان ترجع الاشتراكات تشتغل.
+              </p>
+            </div>
+            <label class="switch" style="padding:0">
+              <input type="checkbox" id="freeMode" aria-label="المنصة مجانية">
+            </label>
+          </div>
+          <div class="field" style="margin:1rem 0 0">
+            <label for="freeNote">ملاحظة تظهر للمستخدمين (اختياري)</label>
+            <input class="input" id="freeNote" type="text" placeholder="مثال: المنصة مجانية بمناسبة بداية الترم">
+          </div>
+          <p class="small muted" id="freeState" style="margin:.6rem 0 0"></p>
+        </section>
+
+        <div class="tabs" role="tablist">
+          <button class="tab is-active" type="button" data-tab="plans" role="tab">الخطط <span class="count" id="plansCount">0</span></button>
+          <button class="tab" type="button" data-tab="offers" role="tab">العروض <span class="count" id="offersCount">0</span></button>
+          <button class="tab" type="button" data-tab="subs" role="tab">الاشتراكات <span class="count" id="subsCount">0</span></button>
+        </div>
+
+        <!-- الخطط -->
+        <section id="tab-plans">
+          <div class="card card--flush">
+            <div class="row row--between" style="padding:.9rem">
+              <div><h3 style="margin:0">خطط الاشتراك</h3><p class="muted small" style="margin:0">السعر لكل فترة (شهري أو سنوي)</p></div>
+              <button class="btn btn--primary btn--sm" type="button" id="addPlanBtn">+ خطة جديدة</button>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th>الخطة</th><th>السعر</th><th>الفترة</th><th>الحالة</th><th style="text-align:end">إجراءات</th></tr></thead>
+                <tbody id="plansBody"><tr><td colspan="5"><div class="skeleton" style="width:50%;margin:1rem auto"></div></td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- العروض -->
+        <section id="tab-offers" hidden>
+          <div class="card card--flush">
+            <div class="row row--between" style="padding:.9rem">
+              <div><h3 style="margin:0">العروض والخصومات</h3><p class="muted small" style="margin:0">لكل عرض تاريخ بداية ونهاية</p></div>
+              <button class="btn btn--primary btn--sm" type="button" id="addOfferBtn">+ عرض جديد</button>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th>العرض</th><th>الخطة</th><th>الخصم</th><th>المدة</th><th>الحالة</th><th style="text-align:end">إجراءات</th></tr></thead>
+                <tbody id="offersBody"><tr><td colspan="6"><div class="skeleton" style="width:50%;margin:1rem auto"></div></td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- الاشتراكات -->
+        <section id="tab-subs" hidden>
+          <div class="card card--flush">
+            <div class="row row--between" style="padding:.9rem">
+              <div><h3 style="margin:0">الاشتراكات المسجّلة</h3><p class="muted small" style="margin:0">التفعيل يدوي، ومفيش بوابة دفع في المرحلة دي</p></div>
+              <button class="btn btn--primary btn--sm" type="button" id="addSubBtn">+ تفعيل اشتراك</button>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th>المستخدم</th><th>الخطة</th><th>المدة</th><th>المدفوع</th><th>الحالة</th><th style="text-align:end">إجراءات</th></tr></thead>
+                <tbody id="subsBody"><tr><td colspan="6"><div class="skeleton" style="width:50%;margin:1rem auto"></div></td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- نافذة الخطة -->
+  <div class="modal" id="planModal" hidden>
+    <div class="modal__dialog" role="dialog" aria-modal="true" aria-labelledby="planTitle">
+      <h3 id="planTitle">خطة جديدة</h3>
+      <form id="planForm">
+        <input type="hidden" id="plId">
+        <div class="field"><label for="plName">اسم الخطة *</label><input class="input" id="plName" required></div>
+        <div class="field"><label for="plDesc">وصف مختصر</label><input class="input" id="plDesc"></div>
+        <div class="row" style="gap:.6rem">
+          <div class="field grow"><label for="plPrice">السعر *</label><input class="input" id="plPrice" type="number" min="0" step="1" value="0" required></div>
+          <div class="field" style="width:120px"><label for="plPeriod">الفترة</label>
+            <select class="select" id="plPeriod"><option value="monthly">شهري</option><option value="yearly">سنوي</option></select>
+          </div>
+        </div>
+        <div class="field"><label for="plSort">ترتيب العرض</label><input class="input" id="plSort" type="number" min="0" step="1" value="0"></div>
+        <label class="check"><input type="checkbox" id="plActive" checked> <span>الخطة مفعّلة ومتاحة للاشتراك</span></label>
+        <p class="formerror" id="planError" hidden></p>
+        <div class="modal__foot">
+          <button class="btn btn--ghost" type="button" data-close="planModal">إلغاء</button>
+          <button class="btn btn--primary" type="submit" id="planSubmit">حفظ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- نافذة العرض -->
+  <div class="modal" id="offerModal" hidden>
+    <div class="modal__dialog" role="dialog" aria-modal="true" aria-labelledby="offerTitle">
+      <h3 id="offerTitle">عرض جديد</h3>
+      <form id="offerForm">
+        <input type="hidden" id="ofId">
+        <div class="field"><label for="ofPlan">الخطة *</label><select class="select" id="ofPlan" required></select></div>
+        <div class="field"><label for="ofTitle">عنوان العرض *</label><input class="input" id="ofTitle" placeholder="مثال: خصم بداية العام" required></div>
+        <div class="row" style="gap:.6rem">
+          <div class="field grow"><label for="ofValue">قيمة الخصم *</label><input class="input" id="ofValue" type="number" min="0" step="1" value="10" required></div>
+          <div class="field" style="width:140px"><label for="ofType">النوع</label>
+            <select class="select" id="ofType"><option value="percent">نسبة %</option><option value="amount">مبلغ ثابت</option></select>
+          </div>
+        </div>
+        <div class="row" style="gap:.6rem">
+          <div class="field grow"><label for="ofStart">من تاريخ *</label><input class="input" id="ofStart" type="date" required></div>
+          <div class="field grow"><label for="ofEnd">إلى تاريخ *</label><input class="input" id="ofEnd" type="date" required></div>
+        </div>
+        <label class="check"><input type="checkbox" id="ofActive" checked> <span>العرض مفعّل</span></label>
+        <p class="formerror" id="offerError" hidden></p>
+        <div class="modal__foot">
+          <button class="btn btn--ghost" type="button" data-close="offerModal">إلغاء</button>
+          <button class="btn btn--primary" type="submit" id="offerSubmit">حفظ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- نافذة تفعيل اشتراك -->
+  <div class="modal" id="subModal" hidden>
+    <div class="modal__dialog" role="dialog" aria-modal="true" aria-labelledby="subTitle">
+      <h3 id="subTitle">تفعيل اشتراك</h3>
+      <p class="muted small">التفعيل يدوي: بتسجّل المدة والمبلغ المدفوع، ومفيش دفع إلكتروني في المرحلة دي.</p>
+      <form id="subForm">
+        <div class="field"><label for="suUser">المستخدم *</label><select class="select" id="suUser" required></select></div>
+        <div class="field"><label for="suPlan">الخطة *</label><select class="select" id="suPlan" required></select></div>
+        <div class="field"><label for="suOffer">عرض ساري (اختياري)</label><select class="select" id="suOffer"><option value="">بدون عرض</option></select></div>
+        <div class="row" style="gap:.6rem">
+          <div class="field grow"><label for="suStart">من تاريخ</label><input class="input" id="suStart" type="date" required></div>
+          <div class="field grow"><label for="suEnd">إلى تاريخ</label><input class="input" id="suEnd" type="date" required></div>
+        </div>
+        <div class="notice notice--info small" id="priceBox" style="margin-bottom:.8rem">
+          <span data-icon="chart"></span>
+          <div id="priceText">اختار الخطة عشان يظهر السعر</div>
+        </div>
+        <div class="row" style="gap:.6rem">
+          <div class="field grow"><label for="suPaid">المبلغ المدفوع فعلًا</label><input class="input" id="suPaid" type="number" min="0" step="1" value="0"></div>
+          <div class="field grow"><label for="suNote">ملاحظة</label><input class="input" id="suNote" placeholder="مثال: دفع كاش"></div>
+        </div>
+        <p class="formerror" id="subError" hidden></p>
+        <div class="modal__foot">
+          <button class="btn btn--ghost" type="button" data-close="subModal">إلغاء</button>
+          <button class="btn btn--primary" type="submit" id="subSubmit">تفعيل الاشتراك</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts"></div>
+  <script type="module" src="../assets/js/pages/subscriptions.js"></script>
+</body>
+</html>

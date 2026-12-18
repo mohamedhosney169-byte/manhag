@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>من نحن — منهاج</title>
+  <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/styles.css">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("edu_theme");
+        if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+        else if (window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="app__main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page">
+        <section class="about-hero" style="margin-bottom:1rem">
+          <h1>من نحن</h1>
+          <p>
+            <strong data-app-name>منهاج</strong> منصة تعليمية بسيطة، هدفها ترتيب العمل بين الإدارة والمعلم
+            والطالب وولي الأمر في مكان واحد: حساب واحد لكل واحد، دور واضح، وبيانات محفوظة بشكل آمن.
+          </p>
+        </section>
+
+        <div class="grid grid--2" style="margin-bottom:1rem">
+          <section class="card">
+            <h2>ليه منهاج؟</h2>
+            <p class="muted small" style="margin-bottom:.6rem">
+              لأن المتابعة التعليمية بتضيع بين مجموعات الواتساب وملفات الإكسيل والرسايل المتفرقة.
+            </p>
+            <ul class="small muted" style="margin:0;padding-inline-start:1.1rem">
+              <li>كل دور بيدخل على اللي يخصه بس، من غير تشتيت.</li>
+              <li>الحسابات بتتراجع من الإدارة قبل ما تشتغل.</li>
+              <li>البيانات على قاعدة بيانات حقيقية، مش على جهاز حد.</li>
+            </ul>
+          </section>
+
+          <section class="card">
+            <h2>المبدأ اللي ماشيين عليه</h2>
+            <p class="small muted" style="margin:0">
+              الصلاحية بتتحدد في قاعدة البيانات نفسها، مش في الصفحات. يعني حتى لو حد فتح كود الموقع
+              وعدّل فيه، مش هيقدر يرقّي نفسه لدور أعلى أو يشوف بيانات حد تاني.
+            </p>
+          </section>
+        </div>
+
+        <section class="card" style="margin-bottom:1rem">
+          <div class="card__head">
+            <div>
+              <h2>الأدوار الأربعة</h2>
+              <p class="muted small">كل دور وله مهامه وصلاحياته</p>
+            </div>
+          </div>
+          <div class="rolecards" id="roleCards"></div>
+        </section>
+
+        <div class="grid grid--2">
+          <section class="card">
+            <h2>اللي شغّال دلوقتي (المرحلة الأولى)</h2>
+            <ul class="small muted" style="margin:.6rem 0 0;padding-inline-start:1.1rem">
+              <li>تسجيل حساب، دخول باسم المستخدم أو البريد، دخول بجوجل، واستعادة كلمة المرور.</li>
+              <li>موافقة المدير على الأدوار، وإضافة أشخاص، وإيقاف حساب.</li>
+              <li>ملف شخصي لكل مستخدم، إعدادات، تنبيهات، ودعم فني.</li>
+              <li>واجهة عربية كاملة تشتغل على الموبايل.</li>
+            </ul>
+          </section>
+
+          <section class="card">
+            <h2>اللي جاي في المراحل الجاية</h2>
+            <ul class="small muted" style="margin:.6rem 0 0;padding-inline-start:1.1rem">
+              <li>الفصول والمواد والمحاضرات.</li>
+              <li>الواجبات والدرجات والاختبارات.</li>
+              <li>الحضور والغياب والشات.</li>
+              <li>متابعة ولي الأمر وربط الأبناء بحسابه.</li>
+            </ul>
+          </section>
+        </div>
+
+        <section class="card" style="margin-top:1rem">
+          <div class="row row--between">
+            <div>
+              <h2 style="margin-bottom:.2rem">عندك سؤال؟</h2>
+              <p class="muted small" style="margin:0">فريق الدعم موجود من صفحة الدعم الفني.</p>
+            </div>
+            <a class="btn btn--primary" href="support.html">الدعم الفني</a>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+  <div class="toasts" id="toasts"></div>
+  <script type="module" src="../assets/js/pages/about.js"></script>
+</body>
+</html>

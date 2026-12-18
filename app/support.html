@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>الدعم الفني — منهاج</title>
+  <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/styles.css">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("edu_theme");
+        if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+        else if (window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="app__main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page">
+        <div class="page__head">
+          <h1>الدعم الفني</h1>
+          <p class="muted">عندك مشكلة أو سؤال؟ ابعتلنا وهنرد عليك</p>
+        </div>
+
+        <div class="grid grid--2">
+          <!-- التواصل -->
+          <section class="card">
+            <div class="card__head">
+              <div>
+                <h2>طرق التواصل</h2>
+                <p class="muted small">اختار الأسرع ليك</p>
+              </div>
+            </div>
+
+            <div class="stack" id="contactList">
+              <a class="linkcard" href="#" id="mailCard">
+                <div class="linkcard__icon"><span data-icon="mail"></span></div>
+                <div><strong>البريد الإلكتروني</strong><span id="mailValue" dir="ltr">—</span></div>
+              </a>
+              <a class="linkcard" href="#" id="waCard" hidden>
+                <div class="linkcard__icon"><span data-icon="phone"></span></div>
+                <div><strong>واتساب</strong><span id="waValue" dir="ltr">—</span></div>
+              </a>
+              <a class="linkcard" href="#" id="phoneCard" hidden>
+                <div class="linkcard__icon"><span data-icon="phone"></span></div>
+                <div><strong>تليفون</strong><span id="phoneValue" dir="ltr">—</span></div>
+              </a>
+            </div>
+
+            <p class="hint" style="margin-top:1rem">
+              بنرد عادة في خلال يوم عمل. لو الحساب موقوف أو فيه مشكلة في الدور، اكتب اسم المستخدم في الرسالة.
+            </p>
+          </section>
+
+          <!-- النموذج -->
+          <section class="card">
+            <div class="card__head">
+              <div>
+                <h2>إرسال رسالة</h2>
+                <p class="muted small">رسالتك بتوصل للمدير مباشرة</p>
+              </div>
+            </div>
+            <form id="supportForm" novalidate>
+              <div class="field">
+                <label for="sCategory">نوع المشكلة</label>
+                <select class="select" id="sCategory">
+                  <option value="حساب">مشكلة في الحساب أو الدخول</option>
+                  <option value="دور">الدور أو الصلاحيات</option>
+                  <option value="تقني">مشكلة تقنية في الموقع</option>
+                  <option value="اقتراح">اقتراح أو ملاحظة</option>
+                  <option value="عام" selected>استفسار عام</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="sSubject">الموضوع</label>
+                <input class="input" id="sSubject" type="text" placeholder="مثال: مش قادر أدخل بحسابي" required>
+              </div>
+              <div class="field">
+                <label for="sMessage">تفاصيل الرسالة</label>
+                <textarea class="textarea" id="sMessage" placeholder="اكتب المشكلة بالتفصيل، ومعاها أي خطوة عملتها…" required></textarea>
+              </div>
+              <p class="formerror" id="supportError" hidden></p>
+              <div class="row row--end">
+                <button class="btn btn--primary" type="submit" id="supportBtn">إرسال الرسالة</button>
+              </div>
+            </form>
+          </section>
+        </div>
+
+        <!-- الأسئلة الشائعة -->
+        <section class="card" style="margin-top:1rem">
+          <div class="card__head">
+            <div>
+              <h2>أسئلة شائعة</h2>
+              <p class="muted small">ممكن تلاقي إجابتك هنا قبل ما تبعت</p>
+            </div>
+          </div>
+
+          <details class="faq">
+            <summary>سجّلت حسابي ومفيش حاجة بتفتح ليه؟</summary>
+            <p>الحساب بيبقى بانتظار موافقة المدير. أول ما يوافق على دورك بتفتح كل صفحات دورك تلقائيًا. تقدر تستخدم ملفك وإعداداتك في الوقت ده.</p>
+          </details>
+          <details class="faq">
+            <summary>نسيت كلمة المرور؟</summary>
+            <p>من صفحة الدخول اضغط "نسيت كلمة المرور؟" واكتب بريدك، هيوصلك لينك لإعادة التعيين. لو البريد مش متسجّل عندنا مش هيوصلك حاجة.</p>
+          </details>
+          <details class="faq">
+            <summary>ليه اسم المستخدم مطلوب مع البريد؟</summary>
+            <p>عشان تدخل باسم سهل تتذكره، والبريد محفوظ للحاجات المهمة زي استعادة كلمة المرور والتنبيهات.</p>
+          </details>
+          <details class="faq">
+            <summary>مين اللي بيشوف بياناتي؟</summary>
+            <p>أنت والمدير بس. باقي المستخدمين مايقدروش يقرأوا ملفك، وده متطبّق على مستوى قاعدة البيانات نفسها مش بس الصفحات.</p>
+          </details>
+        </section>
+      </main>
+    </div>
+  </div>
+  <div class="toasts" id="toasts"></div>
+  <script type="module" src="../assets/js/pages/support.js"></script>
+</body>
+</html>

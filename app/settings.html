@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>الإعدادات — منهاج</title>
+  <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/styles.css">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("edu_theme");
+        if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+        else if (window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="app__main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page">
+        <div class="page__head">
+          <h1>الإعدادات</h1>
+          <p class="muted">التنبيهات، المظهر، وأمان الحساب</p>
+        </div>
+
+        <div class="grid grid--2">
+          <!-- التنبيهات -->
+          <section class="card">
+            <div class="card__head">
+              <div>
+                <h2>تفضيلات التنبيهات</h2>
+                <p class="muted small">اختار إيه اللي يوصلك وإزاي</p>
+              </div>
+            </div>
+
+            <div class="switch">
+              <div class="switch__text"><strong>تنبيهات على البريد الإلكتروني</strong><span>رسالة على بريدك عند أي حدث مهم</span></div>
+              <input type="checkbox" id="notifyEmail" aria-label="تنبيهات البريد">
+            </div>
+            <div class="switch">
+              <div class="switch__text"><strong>إشعارات داخل المنصة</strong><span>تنبيه جوه الموقع أول ما تدخل</span></div>
+              <input type="checkbox" id="notifyPush" aria-label="إشعارات داخل المنصة">
+            </div>
+            <div class="switch">
+              <div class="switch__text"><strong>إعلانات عامة</strong><span>أخبار المنصة والمواعيد المهمة</span></div>
+              <input type="checkbox" id="notifyAnnouncements" aria-label="إعلانات">
+            </div>
+            <div class="switch">
+              <div class="switch__text"><strong>تنبيهات الواجبات والدرجات</strong><span>واجب جديد أو درجة جديدة</span></div>
+              <input type="checkbox" id="notifyGrades" aria-label="واجبات ودرجات">
+            </div>
+
+            <p class="hint" style="margin-top:1rem">
+              الاختيارات بتتحفظ في ملفك على قاعدة البيانات. الإرسال الفعلي للرسائل بيبدأ في المرحلة الجاية.
+            </p>
+          </section>
+
+          <!-- المظهر والحساب -->
+          <div class="stack">
+            <section class="card">
+              <div class="card__head">
+                <div>
+                  <h2>المظهر</h2>
+                  <p class="muted small">بيتحفظ على الجهاز ده</p>
+                </div>
+              </div>
+              <div class="field">
+                <label for="themeSelect">الوضع</label>
+                <select class="select" id="themeSelect">
+                  <option value="light">فاتح</option>
+                  <option value="dark">داكن</option>
+                </select>
+              </div>
+              <div class="field" style="margin-bottom:0">
+                <label for="langSelect">اللغة</label>
+                <select class="select" id="langSelect">
+                  <option value="ar">العربية</option>
+                </select>
+                <p class="hint">الإنجليزية بتتضاف في مرحلة لاحقة.</p>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card__head">
+                <div>
+                  <h2>أمان الحساب</h2>
+                  <p class="muted small">تغيير كلمة المرور بيتم بلينك على بريدك</p>
+                </div>
+              </div>
+              <button class="btn btn--ghost btn--block" type="button" id="resetPasswordBtn">
+                إرسال لينك تغيير كلمة المرور
+              </button>
+              <button class="btn btn--danger btn--block" type="button" data-logout style="margin-top:.6rem">
+                تسجيل الخروج
+              </button>
+            </section>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+  <div class="toasts" id="toasts"></div>
+  <script type="module" src="../assets/js/pages/settings.js"></script>
+</body>
+</html>
