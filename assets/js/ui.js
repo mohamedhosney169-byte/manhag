@@ -78,6 +78,23 @@ export function fmtDateTime(ts) {
 }
 
 /* ------------------------------ الشارات ------------------------------ */
+/**
+ * نص السعر: "مجاني" لو صفر أو مش محدد، وإلا المبلغ بالجنيه مع المدة.
+ * @param {number|string} price السعر
+ * @param {number|string} [days] مدة الاشتراك بالأيام
+ */
+export function priceLabel(price, days) {
+  const n = Number(price || 0);
+  if (!Number.isFinite(n) || n <= 0) return "مجاني";
+  const amount = `${n.toLocaleString("ar-EG")} جنيه`;
+  const d = Number(days || 0);
+  if (d >= 365) return `${amount} / سنة`;
+  if (d >= 90) return `${amount} / 3 شهور`;
+  if (d >= 28) return `${amount} / شهر`;
+  if (d > 1) return `${amount} / ${d} يوم`;
+  return amount;
+}
+
 export function roleBadge(role) {
   if (!role || !ROLES[role]) return `<span class="badge">بدون دور</span>`;
   return `<span class="badge badge--${role}">${esc(ROLES[role].label)}</span>`;

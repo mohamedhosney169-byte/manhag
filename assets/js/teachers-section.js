@@ -13,8 +13,8 @@ export function classJoinState(c) {
 /** نص الأسعار اللي بيظهر تحت اسم المعلم */
 export function priceText(t) {
   const parts = [];
-  parts.push(t.contentPrice > 0 ? `المحتوى ${t.contentPrice} جنيه / ${t.contentDays} يوم` : "المحتوى مجاني");
-  parts.push(t.sessionPrice > 0 ? `الحصة ${t.sessionPrice} جنيه` : "الحصة مجانية");
+  parts.push(`المحتوى ${ui.priceLabel(t.contentPrice, t.contentDays)}`);
+  parts.push(`الحصة ${ui.priceLabel(t.sessionPrice)}`);
   return parts.join(" · ");
 }
 
