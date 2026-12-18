@@ -115,7 +115,78 @@ if (session) {
       ui.qs("#tab-plans").hidden = tab.dataset.tab !== "plans";
       ui.qs("#tab-offers").hidden = tab.dataset.tab !== "offers";
       ui.qs("#tab-subs").hidden = tab.dataset.tab !== "subs";
+      ui.qs("#tab-payments").hidden = tab.dataset.tab !== "payments";
+      if (tab.dataset.tab === "payments") loadPayments();
     });
+  });
+
+  /* ------------------------------ مدفوعات المعلمين ------------------------------ */
+  let allPaymentsList = [];
+
+  async function loadPayments() {
+    const body = ui.qs("#paymentsBody");
+    try {
+      allPaymentsList = await api.allPayments();
+    } catch (err) {
+      body.innerHTML = `<tr><td colspan="7"><div class="empty">${ui.icon("chart")}<strong>تعذّر تحميل المدفوعات</strong>${ui.esc(err.message || "")}</div></td></tr>`;
+      return;
+    }
+    const pending = allPaymentsList.filter((p) => p.status === "submitted");
+    const badge = ui.qs("#payCount");
+    if (badge) badge.textContent = String(pending.length);
+
+    if (!allPaymentsList.length) {
+      body.innerHTML = `<tr><td colspan="7"><div class="empty">${ui.icon("chart")}<strong>مفيش مدفوعات</strong>لسه محدش دفع لمعلم.</div></td></tr>`;
+      return;
+    }
+    body.innerHTML = allPaymentsList.map((p) => `
+      <tr>
+        <td data-label="الطالب"><strong class="small">${ui.esc(p.studentName)}</strong></td>
+        <td data-label="المعلم"><span class="small">${ui.esc(p.teacherName)}</span></td>
+        <td data-label="المبلغ"><span class="small">${Number(p.amount)} جنيه</span></td>
+        <td data-label="النوع"><span class="small">${p.kind === "session" ? "حصة" : "محتوى"}</span></td>
+        <td data-label="التاريخ"><span class="small muted">${ui.fmtDateTime(p.submittedAt)}</span></td>
+        <td data-label="الحالة">${p.status === "confirmed"
+          ? '<span class="badge badge--active">مؤكد</span>'
+          : p.status === "rejected" ? '<span class="badge badge--rejected">مرفوض</span>'
+          : '<span class="badge badge--pending">مستني تأكيد</span>'}</td>
+        <td data-label="إجراءات">
+          <div class="actions">
+            ${p.proofPath ? `<button class="btn btn--ghost btn--sm" type="button" data-proof="${ui.esc(p.proofPath)}">صورة التحويل</button>` : ""}
+            ${p.status === "submitted"
+              ? `<button class="btn btn--ok btn--sm" type="button" data-confirm-pay="${p.id}">تأكيد</button>
+                 <button class="btn btn--danger btn--sm" type="button" data-reject-pay="${p.id}">رفض</button>`
+              : ""}
+          </div>
+        </td>
+      </tr>`).join("");
+  }
+
+  ui.qs("#refreshPaymentsBtn").addEventListener("click", loadPayments);
+
+  document.addEventListener("click", async (e) => {
+    const proof = e.target.closest("[data-proof]");
+    if (proof) {
+      try { window.open(await api.paymentProofUrl(proof.dataset.proof), "_blank", "noopener"); }
+      catch (err) { ui.toast(err.message || "تعذّر فتح الصورة", "err"); }
+      return;
+    }
+
+    const confirmPay = e.target.closest("[data-confirm-pay]");
+    const rejectPay = e.target.closest("[data-reject-pay]");
+    if (confirmPay || rejectPay) {
+      const btn = confirmPay || rejectPay;
+      const id = confirmPay ? confirmPay.dataset.confirmPay : rejectPay.dataset.rejectPay;
+      ui.setBusy(btn, true, "…");
+      try {
+        await api.confirmPayment(id, !!confirmPay, "");
+        await loadPayments();
+        ui.toast(confirmPay ? "تم تأكيد الدفعة والاشتراك اتفعّل" : "تم رفض الدفعة", "ok", 5000);
+      } catch (err) {
+        ui.toast(err.message || "تعذّر تحديث الدفعة", "err");
+        ui.setBusy(btn, false);
+      }
+    }
   });
 
   /* ------------------------------ رسم الخطط ------------------------------ */

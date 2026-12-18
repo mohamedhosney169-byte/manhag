@@ -22,6 +22,7 @@ if (session) {
   let students = [], units = [], lessons = [], materials = [], exams = [], sessions = [], notifications = [];
   let classMsgs = [], dmMsgs = [];
   let joinRequests = [];
+  let board = { requests: [], payments: [], subscribers: [], revenue: {} };
   let chatTimer = null;
 
   const cur = () => classes.find((c) => c.id === currentId) || null;
@@ -50,13 +51,14 @@ if (session) {
 
   function showTab(name) {
     ui.qsa(".tab").forEach((t) => t.classList.toggle("is-active", t.dataset.tab === name));
-    ["classes", "students", "joins", "curriculum", "exams", "sessions", "notifications", "chat"].forEach((k) => {
+    ["classes", "students", "joins", "subs", "curriculum", "exams", "sessions", "notifications", "chat"].forEach((k) => {
       const sec = ui.qs(`#tab-${k}`);
       if (sec) sec.hidden = k !== name;
     });
-    ui.qs("#classBar").hidden = !currentId || name === "classes" || name === "joins";
+    ui.qs("#classBar").hidden = !currentId || name === "classes" || name === "joins" || name === "subs";
     if (name === "chat") loadChat();
     if (name === "joins") loadJoinRequests();
+    if (name === "subs") loadSubs();
     if (name === "notifications") loadNotifications();
   }
 
@@ -209,6 +211,127 @@ if (session) {
     if (nt) nt.innerHTML = `<option value="">كل طلاب الفصل</option>` + opts;
   }
 
+  /* ------------------------------ الاشتراكات والمدفوعات ------------------------------ */
+  const kindText = (k) => (k === "session" ? "حصة" : "محتوى");
+
+  async function loadSubs() {
+    try {
+      board = await api.teacherSubscriptionBoard();
+    } catch (err) {
+      ui.toast(err.message || "تعذّر تحميل الاشتراكات", "err");
+      return;
+    }
+    renderSubs();
+    fillTeacherForm();
+  }
+
+  function fillTeacherForm() {
+    if (!ui.qs("#tpForm") || ui.qs("#tpForm").dataset.filled === "1") return;
+    api.teacherProfile(me.meta.uid).then((p) => {
+      if (!p) return;
+      ui.qs("#tpHeadline").value = p.headline || "";
+      ui.qs("#tpSubjects").value = p.subjects || "";
+      ui.qs("#tpAbout").value = p.about || "";
+      ui.qs("#tpContentPrice").value = Number(p.contentPrice || 0);
+      ui.qs("#tpContentDays").value = Number(p.contentDays || 30);
+      ui.qs("#tpSessionPrice").value = Number(p.sessionPrice || 0);
+      ui.qs("#tpExperience").value = p.experience || "";
+      ui.qs("#tpPaymentNote").value = p.paymentNote || "";
+      ui.qs("#tpPublic").checked = p.isPublic !== false;
+      ui.qs("#tpForm").dataset.filled = "1";
+    }).catch((err) => console.warn(err));
+  }
+
+  function renderSubs() {
+    const pendingReq = (board.requests || []).filter((r) => r.status === "pending");
+    const pendingPay = (board.payments || []).filter((p) => p.status === "submitted");
+    const activeSubs = (board.subscribers || []).filter((s) => s.canChat);
+
+    const badge = ui.qs("#subsCount");
+    if (badge) {
+      const n = pendingReq.length + pendingPay.length;
+      badge.hidden = !n;
+      badge.textContent = String(n);
+    }
+
+    const rev = board.revenue || {};
+    const stats = ui.qs("#subsStats");
+    if (stats) {
+      stats.innerHTML = `
+        <div class="stat"><div class="stat__icon">${ui.icon("chart")}</div>
+          <div><div class="stat__num">${Number(rev.confirmed || 0)}</div><div class="stat__label">إجمالي المتحصل (جنيه)</div></div></div>
+        <div class="stat"><div class="stat__icon" style="background:var(--ok-soft);color:var(--ok)">${ui.icon("chart")}</div>
+          <div><div class="stat__num">${Math.round(Number(rev.teacherShare || 0))}</div><div class="stat__label">نصيبك${rev.commissionMode === "percent" ? ` (${rev.teacherPct}%)` : ""}</div></div></div>
+        <div class="stat"><div class="stat__icon" style="background:var(--accent-soft);color:var(--accent-600)">${ui.icon("users")}</div>
+          <div><div class="stat__num">${activeSubs.length}</div><div class="stat__label">اشتراك ساري</div></div></div>
+        <div class="stat"><div class="stat__icon" style="background:var(--warn-soft);color:var(--warn)">${ui.icon("clock")}</div>
+          <div><div class="stat__num">${pendingPay.length}</div><div class="stat__label">دفعة مستنية تأكيد</div></div></div>`;
+    }
+
+    const reqBox = ui.qs("#subRequests");
+    if (reqBox) {
+      const list = board.requests || [];
+      reqBox.innerHTML = list.length
+        ? list.map((r) => `
+          <div class="row row--between" style="border-bottom:1px solid var(--line);padding:.55rem 0;gap:.6rem;align-items:flex-start">
+            <div>
+              <strong class="small">${ui.esc(r.studentName)}</strong>
+              <div class="tiny muted" dir="ltr">@${ui.esc(r.username)}</div>
+              <div class="tiny muted">اشتراك ${kindText(r.kind)} · ${Number(r.price)} جنيه · ${ui.fmtDate(r.createdAt)}</div>
+              ${r.note ? `<div class="tiny muted">«${ui.esc(r.note)}»</div>` : ""}
+            </div>
+            <div class="row" style="gap:.4rem;flex-wrap:wrap;justify-content:flex-end">
+              ${r.status === "pending"
+                ? `<button class="btn btn--ok btn--sm" type="button" data-approve-sub="${r.id}">موافقة</button>
+                   <button class="btn btn--danger btn--sm" type="button" data-reject-sub="${r.id}">رفض</button>`
+                : `<span class="badge badge--${r.status === "active" ? "active" : r.status === "rejected" ? "rejected" : "pending"}">${
+                    r.status === "active" ? "مفعّل" : r.status === "approved" ? "بانتظار الدفع" : "مرفوض"}</span>`}
+            </div>
+          </div>`).join("")
+        : `<div class="empty">${ui.icon("chart")}<strong>مفيش طلبات اشتراك</strong>لما طالب يطلب اشتراك هيظهر هنا.</div>`;
+    }
+
+    const payBox = ui.qs("#subPayments");
+    if (payBox) {
+      const list = board.payments || [];
+      payBox.innerHTML = list.length
+        ? list.map((p) => `
+          <div class="row row--between" style="border-bottom:1px solid var(--line);padding:.55rem 0;gap:.6rem;align-items:flex-start">
+            <div>
+              <strong class="small">${ui.esc(p.studentName)}</strong>
+              <div class="tiny muted">${Number(p.amount)} جنيه · ${kindText(p.kind)} · ${ui.fmtDateTime(p.submittedAt)}</div>
+              ${p.reference ? `<div class="tiny muted" dir="ltr">من: ${ui.esc(p.reference)}</div>` : ""}
+              ${p.note ? `<div class="tiny muted">«${ui.esc(p.note)}»</div>` : ""}
+            </div>
+            <div class="row" style="gap:.4rem;flex-wrap:wrap;justify-content:flex-end">
+              ${p.proofPath ? `<button class="btn btn--ghost btn--sm" type="button" data-proof="${ui.esc(p.proofPath)}">صورة التحويل</button>` : ""}
+              ${p.status === "submitted"
+                ? `<button class="btn btn--ok btn--sm" type="button" data-confirm-pay="${p.id}">تأكيد</button>
+                   <button class="btn btn--danger btn--sm" type="button" data-reject-pay="${p.id}">رفض</button>`
+                : `<span class="badge badge--${p.status === "confirmed" ? "active" : "rejected"}">${p.status === "confirmed" ? "مؤكد" : "مرفوض"}</span>`}
+            </div>
+          </div>`).join("")
+        : `<div class="empty">${ui.icon("chart")}<strong>مفيش مدفوعات</strong>الدفعات اللي الطلاب بيبعتها هتظهر هنا.</div>`;
+    }
+
+    const subsBody = ui.qs("#subsBody");
+    if (subsBody) {
+      const list = board.subscribers || [];
+      subsBody.innerHTML = list.length
+        ? list.map((s) => `
+          <tr>
+            <td data-label="الطالب"><strong class="small">${ui.esc(s.studentName)}</strong></td>
+            <td data-label="النوع"><span class="small">${kindText(s.kind)}</span></td>
+            <td data-label="من"><span class="small muted">${ui.fmtDate(s.startsOn)}</span></td>
+            <td data-label="لحد"><span class="small muted">${s.endsOn ? ui.fmtDate(s.endsOn) : "مفتوح"}</span></td>
+            <td data-label="الحالة">${s.canChat
+              ? '<span class="badge badge--active">ساري</span>'
+              : '<span class="badge badge--suspended">منتهي</span>'}</td>
+          </tr>`).join("")
+        : `<tr><td colspan="5"><div class="empty">${ui.icon("users")}<strong>مفيش مشتركين</strong>لسه محدش اشترك معاك.</div></td></tr>`;
+    }
+  }
+
   /* ------------------------------ طلبات الانضمام ------------------------------ */
   async function loadJoinRequests() {
     try {
@@ -304,8 +427,10 @@ if (session) {
               <strong>${ui.esc(l.title)}</strong>
               <span class="badge" style="margin-inline-start:.4rem">${ui.esc(unit?.title || "بدون وحدة")}</span>
               ${l.isPublished ? "" : '<span class="badge badge--pending">غير منشور</span>'}
+              ${l.isPreview ? '<span class="badge badge--active">معاينة عامة</span>' : ""}
             </div>
             <div class="row" style="gap:.35rem">
+              <button class="btn btn--ghost btn--sm" type="button" data-preview-lesson="${l.id}">${l.isPreview ? "إلغاء المعاينة" : "معاينة عامة"}</button>
               <button class="btn btn--ghost btn--sm" type="button" data-edit-lesson="${l.id}">تعديل</button>
               <button class="btn btn--danger btn--sm" type="button" data-delete-lesson="${l.id}">حذف</button>
             </div>
@@ -318,6 +443,7 @@ if (session) {
               <span class="badge">
                 ${ui.icon("book")} ${ui.esc(m.title)} ${fmtSize(m.sizeBytes)}
                 <button class="btn btn--ghost btn--sm" type="button" data-download-material="${m.id}" style="padding:0 .35rem">فتح</button>
+                <button class="btn btn--ghost btn--sm" type="button" data-preview-material="${m.id}" style="padding:0 .35rem">${m.isPreview ? "إلغاء المعاينة" : "معاينة"}</button>
                 <button class="btn btn--danger btn--sm" type="button" data-delete-material="${m.id}" style="padding:0 .35rem">حذف</button>
               </span>`).join("")}
           </div>
@@ -717,9 +843,23 @@ if (session) {
     } catch (err) { ui.toast(err.message || "تعذّر الإرسال", "err"); }
   });
 
+  const dmHint = (studentId) => {
+    const el = ui.qs("#dmHint");
+    if (!el) return;
+    const sub = (board.subscribers || []).find((s) => s.studentId === studentId);
+    if (sub && sub.canChat) {
+      el.textContent = `اشتراك ${kindText(sub.kind)} ساري — الرسائل مفتوحة.`;
+    } else if (sub) {
+      el.textContent = "الاشتراك منتهي — الشات مقفول لحد التجديد.";
+    } else {
+      el.textContent = "الطالب ده مش عنده اشتراك ساري — الرسائل بينكم مقفولة.";
+    }
+  };
+
   ui.qs("#dmStudent").addEventListener("change", async () => {
     const id = ui.qs("#dmStudent").value;
     if (!id) return;
+    dmHint(id);
     dmMsgs = await api.listDirectMessages(id);
     renderDm();
   });
@@ -739,6 +879,33 @@ if (session) {
   });
 
   ui.qs("#refreshChatBtn").addEventListener("click", loadChat);
+
+  ui.qs("#tpForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = ui.qs("#tpSaveBtn");
+    ui.setBusy(btn, true, "بيتحفظ…");
+    ui.showError(ui.qs("#tpError"), "");
+    try {
+      await api.saveTeacherProfile({
+        headline: ui.qs("#tpHeadline").value.trim(),
+        subjects: ui.qs("#tpSubjects").value.trim(),
+        about: ui.qs("#tpAbout").value.trim(),
+        contentPrice: ui.qs("#tpContentPrice").value,
+        contentDays: ui.qs("#tpContentDays").value,
+        sessionPrice: ui.qs("#tpSessionPrice").value,
+        experience: ui.qs("#tpExperience").value,
+        paymentNote: ui.qs("#tpPaymentNote").value.trim(),
+        isPublic: ui.qs("#tpPublic").checked
+      });
+      ui.qs("#tpForm").dataset.filled = "1";
+      await loadSubs();
+      ui.toast("اتحفظت إعدادات ملفك وأسعارك", "ok", 4000);
+    } catch (err) {
+      ui.showError(ui.qs("#tpError"), err.message || "تعذّر الحفظ");
+    } finally {
+      ui.setBusy(btn, false);
+    }
+  });
 
   /* ----- أحداث الأزرار المتكررة ----- */
   document.addEventListener("click", async (e) => {
@@ -912,6 +1079,72 @@ if (session) {
       return;
     }
 
+    const approveSub = t.closest("[data-approve-sub]");
+    const rejectSub = t.closest("[data-reject-sub]");
+    if (approveSub || rejectSub) {
+      const btn = approveSub || rejectSub;
+      const id = approveSub ? approveSub.dataset.approveSub : rejectSub.dataset.rejectSub;
+      ui.setBusy(btn, true, "…");
+      try {
+        const res = await api.decideSubscriptionRequest(id, !!approveSub, "");
+        await loadSubs();
+        ui.toast(res === "active" ? "الاشتراك اتفعّل والشات اتفتح" : (approveSub ? "تمت الموافقة — الطالب هيدفع" : "تم رفض الطلب"), "ok", 5000);
+      } catch (err) {
+        ui.toast(err.message || "تعذّر تحديث الطلب", "err");
+        ui.setBusy(btn, false);
+      }
+      return;
+    }
+
+    const confirmPay = t.closest("[data-confirm-pay]");
+    const rejectPay = t.closest("[data-reject-pay]");
+    if (confirmPay || rejectPay) {
+      const btn = confirmPay || rejectPay;
+      const id = confirmPay ? confirmPay.dataset.confirmPay : rejectPay.dataset.rejectPay;
+      if (confirmPay && !confirm("متأكد إن التحويل وصل؟ الاشتراك هيتفعّل على طول.")) return;
+      ui.setBusy(btn, true, "…");
+      try {
+        await api.confirmPayment(id, !!confirmPay, "");
+        await loadSubs();
+        ui.toast(confirmPay ? "تم تأكيد الدفعة — الاشتراك اتفعّل" : "تم رفض الدفعة", "ok", 5000);
+      } catch (err) {
+        ui.toast(err.message || "تعذّر تحديث الدفعة", "err");
+        ui.setBusy(btn, false);
+      }
+      return;
+    }
+
+    const proof = t.closest("[data-proof]");
+    if (proof) {
+      try { window.open(await api.paymentProofUrl(proof.dataset.proof), "_blank", "noopener"); }
+      catch (err) { ui.toast(err.message || "تعذّر فتح الصورة", "err"); }
+      return;
+    }
+
+    const previewLesson = t.closest("[data-preview-lesson]");
+    if (previewLesson) {
+      const id = previewLesson.dataset.previewLesson;
+      const l = lessons.find((x) => x.id === id);
+      try {
+        await api.setLessonPreview(id, !(l && l.isPreview));
+        await loadClassData();
+        ui.toast("اتحدّثت معاينة الدرس", "ok", 1500);
+      } catch (err) { ui.toast(err.message || "تعذّر التحديث", "err"); }
+      return;
+    }
+
+    const previewMaterial = t.closest("[data-preview-material]");
+    if (previewMaterial) {
+      const id = previewMaterial.dataset.previewMaterial;
+      const m = materials.find((x) => x.id === id);
+      try {
+        await api.setMaterialPreview(id, !(m && m.isPreview));
+        await loadClassData();
+        ui.toast("اتحدّثت معاينة الملف", "ok", 1500);
+      } catch (err) { ui.toast(err.message || "تعذّر التحديث", "err"); }
+      return;
+    }
+
     const joinApprove = t.closest("[data-approve-join]");
     const joinReject = t.closest("[data-reject-join]");
     if (joinApprove || joinReject) {
@@ -976,6 +1209,7 @@ if (session) {
     await loadClasses();
     await loadClassData();
     await loadJoinRequests();
+    await loadSubs();
     showTab(classes.length ? "classes" : "classes");
     chatTimer = setInterval(() => {
       if (!ui.qs("#tab-chat").hidden) loadChat();

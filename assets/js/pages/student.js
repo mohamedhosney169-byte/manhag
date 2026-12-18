@@ -18,17 +18,17 @@ if (session) {
   let classes = [];
   let currentId = localStorage.getItem(CLASS_KEY) || null;
   let lessons = [], materials = [], assignments = [], exams = [], notifications = [];
-  let teachers = [];
+  let teachers = [], subs = [];
   let activeExam = null;
 
   const cur = () => classes.find((c) => c.id === currentId) || null;
 
   function showTab(name) {
     ui.qsa(".tab").forEach((t) => t.classList.toggle("is-active", t.dataset.tab === name));
-    ["classes", "teachers", "lessons", "assignments", "exams", "notifications"].forEach((k) => {
+    ["classes", "teachers", "subs", "lessons", "assignments", "exams", "notifications"].forEach((k) => {
       ui.qs(`#tab-${k}`).hidden = k !== name;
     });
-    ui.qs("#classBar").hidden = !currentId || name === "classes" || name === "teachers" || name === "notifications";
+    ui.qs("#classBar").hidden = !currentId || name === "classes" || name === "teachers" || name === "subs" || name === "notifications";
   }
 
   async function loadClasses() {
@@ -81,7 +81,7 @@ if (session) {
     const box = ui.qs("#teachersList");
     box.innerHTML = '<div class="card"><div class="empty"><strong>بيتم التحميل…</strong></div></div>';
     try {
-      teachers = await api.listTeachersForStudent();
+      teachers = await api.teacherDirectory();
     } catch (err) {
       box.innerHTML = `<div class="card"><div class="empty">${ui.icon("users")}<strong>تعذّر تحميل قايمة المعلمين</strong>${ui.esc(err.message || "")}</div></div>`;
       return;
@@ -102,14 +102,25 @@ if (session) {
       box.innerHTML = `<div class="card"><div class="empty">${ui.icon("users")}<strong>مفيش معلمين متاحين دلوقتي</strong>لما معلم يفتح فصله هتلاقيه هنا.</div></div>`;
       return;
     }
+    const priceText = (t) => {
+      const parts = [];
+      parts.push(t.contentPrice > 0 ? `المحتوى ${t.contentPrice} جنيه / ${t.contentDays} يوم` : "المحتوى مجاني");
+      parts.push(t.sessionPrice > 0 ? `الحصة ${t.sessionPrice} جنيه` : "الحصة مجانية");
+      return parts.join(" · ");
+    };
     box.innerHTML = teachers.map((t) => `
       <div class="card" style="margin-bottom:.8rem">
         <div class="card__head">
           <div>
             <h3 style="margin-bottom:.15rem">${ui.esc(t.teacherName)}</h3>
             <p class="muted small" style="margin:0">${ui.esc(t.specialization || "معلم")} · ${t.classesCount} فصل · ${t.studentsCount} طالب</p>
+            ${t.headline ? `<p class="small" style="margin:.3rem 0 0">${ui.esc(t.headline)}</p>` : ""}
+            <p class="tiny muted" style="margin:.25rem 0 0">${ui.esc(priceText(t))}</p>
           </div>
-          <span class="badge badge--teacher">معلم</span>
+          <div class="row" style="gap:.4rem;flex-wrap:wrap;justify-content:flex-end">
+            ${t.subStatus === "active" ? '<span class="badge badge--active">اشتراكك ساري</span>' : ""}
+            <button class="btn btn--primary btn--sm" type="button" data-open-teacher="${t.teacherId}">الملف والأسعار</button>
+          </div>
         </div>
         ${t.classes.length ? `<div style="margin-top:.6rem">
           ${t.classes.map((c, i) => {
@@ -124,11 +135,54 @@ if (session) {
                 ${st ? `<span class="badge badge--${st.key}">${st.label}</span>` : ""}
                 ${c.joined || c.requestStatus === "pending"
                   ? ""
-                  : `<button class="btn btn--primary btn--sm" type="button" data-join-class="${c.id}">اطلب الانضمام</button>`}
+                  : `<button class="btn btn--ghost btn--sm" type="button" data-join-class="${c.id}">اطلب الانضمام</button>`}
               </div>
             </div>`;
           }).join("")}
         </div>` : '<p class="small muted" style="margin:.5rem 0 0">مفيش فصول متاحة عند المعلم ده دلوقتي.</p>'}
+      </div>`).join("");
+  }
+
+  /* ----- اشتراكاتي ----- */
+  async function loadSubs() {
+    const box = ui.qs("#subsList");
+    box.innerHTML = '<div class="card"><div class="empty"><strong>بيتم التحميل…</strong></div></div>';
+    try {
+      subs = await api.mySubscriptions();
+    } catch (err) {
+      box.innerHTML = `<div class="card"><div class="empty">${ui.icon("chart")}<strong>تعذّر تحميل الاشتراكات</strong>${ui.esc(err.message || "")}</div></div>`;
+      return;
+    }
+    renderSubs();
+  }
+
+  function renderSubs() {
+    const box = ui.qs("#subsList");
+    if (!subs.length) {
+      box.innerHTML = `<div class="card"><div class="empty">${ui.icon("chart")}<strong>مفيش اشتراكات لسه</strong>افتح تبويب «المعلمين والفصول» واختار معلم وابعت طلب اشتراك.</div></div>`;
+      return;
+    }
+    const badge = (s) => {
+      if (s.canChat) return '<span class="badge badge--active">ساري</span>';
+      if (s.status === "expired") return '<span class="badge badge--suspended">منتهي</span>';
+      return '<span class="badge">' + ui.esc(s.status || "") + '</span>';
+    };
+    box.innerHTML = subs.map((s) => `
+      <div class="card" style="margin-bottom:.7rem">
+        <div class="row row--between" style="align-items:flex-start">
+          <div>
+            <strong>${ui.esc(s.teacherName)}</strong>
+            <div class="small muted" style="margin-top:.2rem">
+              ${s.kind === "session" ? "اشتراك حصة" : "اشتراك محتوى"} · ${Number(s.price || 0)} جنيه
+              ${s.endsOn ? ` · بينتهي ${ui.fmtDate(s.endsOn)}` : " · بدون تاريخ انتهاء"}
+            </div>
+            ${s.pendingPayments ? '<div class="tiny muted">فيه دفعة مستنية تأكيد المعلم</div>' : ""}
+          </div>
+          <div class="row" style="gap:.4rem;flex-wrap:wrap;justify-content:flex-end">
+            ${badge(s)}
+            <button class="btn btn--ghost btn--sm" type="button" data-open-teacher="${s.teacherId}">فتح صفحة المعلم</button>
+          </div>
+        </div>
       </div>`).join("");
   }
 
@@ -279,6 +333,7 @@ if (session) {
     showTab(t.dataset.tab);
     if (t.dataset.tab === "exams") loadExams();
     if (t.dataset.tab === "teachers") loadTeachers();
+    if (t.dataset.tab === "subs") loadSubs();
     if (t.dataset.tab === "notifications") loadNotifications();
   }));
 
@@ -303,6 +358,12 @@ if (session) {
       ui.qs("#classMeta").textContent = c ? `المعلم: ${c.teacherName || "—"}` : "";
       await loadClass();
       showTab("lessons");
+      return;
+    }
+
+    const openTeacher = e.target.closest("[data-open-teacher]");
+    if (openTeacher) {
+      location.href = `teacher-profile.html?id=${encodeURIComponent(openTeacher.dataset.openTeacher)}`;
       return;
     }
 
