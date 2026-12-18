@@ -558,6 +558,13 @@ export function createMockBackend() {
     async clearOldSessions() { return { deleted: 0 }; },
     async markNotificationRead() { throw fail("not-configured"); },
 
+    /* ------------------------------ طلبات الانضمام ------------------------------ */
+    async listTeachersForStudent() { return []; },
+    async requestClassJoin() { throw fail("not-configured"); },
+    async cancelJoinRequest() { throw fail("not-configured"); },
+    async teacherJoinRequests() { return []; },
+    async decideJoinRequest() { throw fail("not-configured"); },
+
     async resetDemoData() {
       localStorage.removeItem(DB_KEY);
       localStorage.removeItem(SESSION_KEY);

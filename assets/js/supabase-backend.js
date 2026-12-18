@@ -42,6 +42,12 @@ function mapError(error) {
     [/Password should be at least/i, "كلمة المرور قصيرة (6 حروف على الأقل)"],
     [/Unable to validate email|invalid format/i, "البريد الإلكتروني غير صحيح"],
     [/row-level security/i, "مالكش صلاحية للخطوة دي"],
+    [/already_member/i, "انت مشترك في الفصل ده بالفعل"],
+    [/class_not_found/i, "الفصل مش موجود أو مقفول"],
+    [/not_a_student/i, "الطلب ده للطلاب بس"],
+    [/not_your_class/i, "الطلب ده مش لفصلك"],
+    [/request_not_found/i, "الطلب مش موجود"],
+    [/not_authenticated/i, "لازم تسجّل دخول الأول"],
     [/JWT expired|invalid claim/i, "الجلسة انتهت، سجّل دخول تاني"],
     [/Failed to fetch|NetworkError/i, "مفيش اتصال بالإنترنت أو رابط قاعدة البيانات غلط"]
   ];
@@ -1093,6 +1099,69 @@ export function createSupabaseBackend(config) {
         if (error) throw mapError(error);
       }
       return { parentId, approve };
+    },
+
+    /* ---------------------- طلبات الانضمام للفصول ---------------------- */
+    // قايمة المعلمين وفصولهم المتاحة للطالب (دالة في القاعدة بترجّع بيانات محدودة)
+    async listTeachersForStudent() {
+      const { data, error } = await client.rpc("list_teachers_for_student");
+      if (error) throw mapError(error);
+      return (data || []).map((t) => ({
+        teacherId: t.teacher_uid,
+        teacherName: t.teacher_name || "",
+        specialization: t.teacher_spec || "",
+        classesCount: Number(t.active_classes || 0),
+        studentsCount: Number(t.total_students || 0),
+        classes: (t.class_list || []).map((c) => ({
+          id: c.id,
+          name: c.name,
+          gradeLevel: c.gradeLevel || "",
+          studentsCount: Number(c.studentsCount || 0),
+          joined: !!c.joined,
+          requestStatus: c.requestStatus || null
+        }))
+      }));
+    },
+
+    async requestClassJoin(classId, message) {
+      const { data, error } = await client.rpc("request_class_join", {
+        p_class_id: classId, p_message: message || null
+      });
+      if (error) throw mapError(error);
+      return data;
+    },
+
+    async cancelJoinRequest(id) {
+      const { error } = await client.from("join_requests").delete().eq("id", id);
+      if (error) throw mapError(error);
+      return { id };
+    },
+
+    // للمعلم: كل طلبات فصوله (أو طلبات فصل واحد لو اتبعت classId)
+    async teacherJoinRequests(classId) {
+      const { data, error } = await client.rpc("list_join_requests", { p_class_id: classId || null });
+      if (error) throw mapError(error);
+      return (data || []).map((r) => ({
+        id: r.req_id,
+        classId: r.req_class_id,
+        className: r.req_class_name || "",
+        studentId: r.req_student_id,
+        studentName: r.req_student || "",
+        username: r.req_username || "",
+        email: r.req_email || "",
+        status: r.req_status,
+        message: r.req_message || "",
+        createdAt: r.req_created_at ? new Date(r.req_created_at).getTime() : null,
+        decidedAt: r.req_decided_at ? new Date(r.req_decided_at).getTime() : null
+      }));
+    },
+
+    async decideJoinRequest(id, approve = true) {
+      const { data, error } = await client.rpc("decide_join_request", {
+        p_request_id: id, p_approve: !!approve
+      });
+      if (error) throw mapError(error);
+      return data;
     },
 
     async childProgress(studentId) {
