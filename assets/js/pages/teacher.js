@@ -21,6 +21,7 @@ if (session) {
   let currentId = localStorage.getItem(CLASS_KEY) || null;
   let students = [], units = [], lessons = [], materials = [], exams = [], sessions = [], notifications = [];
   let classMsgs = [], dmMsgs = [];
+  let joinRequests = [];
   let chatTimer = null;
 
   const cur = () => classes.find((c) => c.id === currentId) || null;
@@ -49,12 +50,13 @@ if (session) {
 
   function showTab(name) {
     ui.qsa(".tab").forEach((t) => t.classList.toggle("is-active", t.dataset.tab === name));
-    ["classes", "students", "curriculum", "exams", "sessions", "notifications", "chat"].forEach((k) => {
+    ["classes", "students", "joins", "curriculum", "exams", "sessions", "notifications", "chat"].forEach((k) => {
       const sec = ui.qs(`#tab-${k}`);
       if (sec) sec.hidden = k !== name;
     });
-    ui.qs("#classBar").hidden = !currentId || name === "classes";
+    ui.qs("#classBar").hidden = !currentId || name === "classes" || name === "joins";
     if (name === "chat") loadChat();
+    if (name === "joins") loadJoinRequests();
     if (name === "notifications") loadNotifications();
   }
 
@@ -205,6 +207,71 @@ if (session) {
     if (dm) dm.innerHTML = opts || `<option value="">مفيش طلاب</option>`;
     const nt = ui.qs("#notifyTarget");
     if (nt) nt.innerHTML = `<option value="">كل طلاب الفصل</option>` + opts;
+  }
+
+  /* ------------------------------ طلبات الانضمام ------------------------------ */
+  async function loadJoinRequests() {
+    try {
+      joinRequests = await api.teacherJoinRequests(null);
+    } catch (err) {
+      ui.toast(err.message || "تعذّر تحميل طلبات الانضمام", "err");
+      return;
+    }
+    renderJoinRequests();
+  }
+
+  const joinBadge = (s) => {
+    if (s === "pending") return '<span class="badge badge--pending">بانتظار الموافقة</span>';
+    if (s === "approved") return '<span class="badge badge--active">مقبول</span>';
+    if (s === "rejected") return '<span class="badge badge--rejected">مرفوض</span>';
+    return `<span class="badge">${ui.esc(s || "")}</span>`;
+  };
+
+  function renderJoinRequests() {
+    const pending = joinRequests.filter((r) => r.status === "pending");
+    const badge = ui.qs("#joinsCount");
+    if (badge) {
+      badge.hidden = !pending.length;
+      badge.textContent = String(pending.length);
+    }
+
+    const box = ui.qs("#joinPendingList");
+    if (box) {
+      box.innerHTML = pending.length
+        ? pending.map((r) => `
+          <div class="row row--between" style="border-bottom:1px solid var(--line);padding:.6rem 0;gap:.6rem;align-items:flex-start">
+            <div class="cell-user">
+              ${ui.avatarHTML({ profile: { fullName: r.studentName } })}
+              <div>
+                <strong class="small">${ui.esc(r.studentName)}</strong>
+                <span dir="ltr">@${ui.esc(r.username)}</span>
+                <div class="tiny muted">${ui.esc(r.className)} · ${ui.fmtDate(r.createdAt)}</div>
+                ${r.message ? `<div class="tiny muted">«${ui.esc(r.message)}»</div>` : ""}
+              </div>
+            </div>
+            <div class="actions">
+              <button class="btn btn--ok btn--sm" type="button" data-approve-join="${r.id}">موافقة</button>
+              <button class="btn btn--danger btn--sm" type="button" data-reject-join="${r.id}">رفض</button>
+            </div>
+          </div>`).join("")
+        : `<div class="empty">${ui.icon("users")}<strong>مفيش طلبات جديدة</strong>لما طالب يبعت طلب انضمام لفصلك هتلاقيه هنا.</div>`;
+    }
+
+    const body = ui.qs("#joinAllBody");
+    if (body) {
+      body.innerHTML = joinRequests.length
+        ? joinRequests.map((r) => `
+          <tr>
+            <td data-label="الطالب">
+              <div><strong class="small">${ui.esc(r.studentName)}</strong>
+              <div class="tiny muted" dir="ltr">@${ui.esc(r.username)} · ${ui.esc(r.email)}</div></div>
+            </td>
+            <td data-label="الفصل"><span class="small">${ui.esc(r.className)}</span></td>
+            <td data-label="تاريخ الطلب"><span class="small muted">${ui.fmtDateTime(r.createdAt)}</span></td>
+            <td data-label="الحالة">${joinBadge(r.status)}</td>
+          </tr>`).join("")
+        : `<tr><td colspan="4"><div class="empty">${ui.icon("users")}<strong>مفيش طلبات</strong>لسه محدش طلب ينضم لفصولك.</div></td></tr>`;
+    }
   }
 
   /* ------------------------------ المنهج ------------------------------ */
@@ -845,6 +912,25 @@ if (session) {
       return;
     }
 
+    const joinApprove = t.closest("[data-approve-join]");
+    const joinReject = t.closest("[data-reject-join]");
+    if (joinApprove || joinReject) {
+      const btn = joinApprove || joinReject;
+      const id = joinApprove ? joinApprove.dataset.approveJoin : joinReject.dataset.rejectJoin;
+      ui.setBusy(btn, true, "…");
+      try {
+        await api.decideJoinRequest(id, !!joinApprove);
+        await loadJoinRequests();
+        await loadClasses();
+        await loadClassData();
+        ui.toast(joinApprove ? "تمت الموافقة — الطالب بقى في الفصل" : "تم رفض الطلب", "ok");
+      } catch (err) {
+        ui.toast(err.message || "تعذّر تحديث الطلب", "err");
+        ui.setBusy(btn, false);
+      }
+      return;
+    }
+
     const startBtn = t.closest("[data-start-session]");
     if (startBtn) {
       ui.setBusy(startBtn, true, "…");
@@ -889,6 +975,7 @@ if (session) {
   try {
     await loadClasses();
     await loadClassData();
+    await loadJoinRequests();
     showTab(classes.length ? "classes" : "classes");
     chatTimer = setInterval(() => {
       if (!ui.qs("#tab-chat").hidden) loadChat();

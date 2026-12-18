@@ -18,16 +18,17 @@ if (session) {
   let classes = [];
   let currentId = localStorage.getItem(CLASS_KEY) || null;
   let lessons = [], materials = [], assignments = [], exams = [], notifications = [];
+  let teachers = [];
   let activeExam = null;
 
   const cur = () => classes.find((c) => c.id === currentId) || null;
 
   function showTab(name) {
     ui.qsa(".tab").forEach((t) => t.classList.toggle("is-active", t.dataset.tab === name));
-    ["classes", "lessons", "assignments", "exams", "notifications"].forEach((k) => {
+    ["classes", "teachers", "lessons", "assignments", "exams", "notifications"].forEach((k) => {
       ui.qs(`#tab-${k}`).hidden = k !== name;
     });
-    ui.qs("#classBar").hidden = !currentId || name === "classes" || name === "notifications";
+    ui.qs("#classBar").hidden = !currentId || name === "classes" || name === "teachers" || name === "notifications";
   }
 
   async function loadClasses() {
@@ -75,6 +76,62 @@ if (session) {
     } catch (err) { console.warn(err); }
   }
 
+  /* ----- المعلمين وطلبات الانضمام ----- */
+  async function loadTeachers() {
+    const box = ui.qs("#teachersList");
+    box.innerHTML = '<div class="card"><div class="empty"><strong>بيتم التحميل…</strong></div></div>';
+    try {
+      teachers = await api.listTeachersForStudent();
+    } catch (err) {
+      box.innerHTML = `<div class="card"><div class="empty">${ui.icon("users")}<strong>تعذّر تحميل قايمة المعلمين</strong>${ui.esc(err.message || "")}</div></div>`;
+      return;
+    }
+    renderTeachers();
+  }
+
+  function classJoinState(c) {
+    if (c.joined) return { key: "active", label: "مشترك بالفعل" };
+    if (c.requestStatus === "pending") return { key: "pending", label: "الطلب بانتظار الموافقة" };
+    if (c.requestStatus === "rejected") return { key: "rejected", label: "الطلب اترفض — اطلب تاني" };
+    return null;
+  }
+
+  function renderTeachers() {
+    const box = ui.qs("#teachersList");
+    if (!teachers.length) {
+      box.innerHTML = `<div class="card"><div class="empty">${ui.icon("users")}<strong>مفيش معلمين متاحين دلوقتي</strong>لما معلم يفتح فصله هتلاقيه هنا.</div></div>`;
+      return;
+    }
+    box.innerHTML = teachers.map((t) => `
+      <div class="card" style="margin-bottom:.8rem">
+        <div class="card__head">
+          <div>
+            <h3 style="margin-bottom:.15rem">${ui.esc(t.teacherName)}</h3>
+            <p class="muted small" style="margin:0">${ui.esc(t.specialization || "معلم")} · ${t.classesCount} فصل · ${t.studentsCount} طالب</p>
+          </div>
+          <span class="badge badge--teacher">معلم</span>
+        </div>
+        ${t.classes.length ? `<div style="margin-top:.6rem">
+          ${t.classes.map((c, i) => {
+            const st = classJoinState(c);
+            return `
+            <div class="row row--between" style="flex-wrap:nowrap;gap:.7rem;padding:.6rem 0;${i < t.classes.length - 1 ? "border-bottom:1px solid var(--line);" : ""}">
+              <div style="min-width:0;display:flex;align-items:baseline;gap:.45rem;flex-wrap:wrap">
+                <strong class="small">${ui.esc(c.name)}</strong>
+                <span class="tiny muted">${ui.esc(c.gradeLevel || "فصل")} · ${c.studentsCount} طالب</span>
+              </div>
+              <div style="flex:0 0 auto;display:flex;align-items:center;gap:.4rem">
+                ${st ? `<span class="badge badge--${st.key}">${st.label}</span>` : ""}
+                ${c.joined || c.requestStatus === "pending"
+                  ? ""
+                  : `<button class="btn btn--primary btn--sm" type="button" data-join-class="${c.id}">اطلب الانضمام</button>`}
+              </div>
+            </div>`;
+          }).join("")}
+        </div>` : '<p class="small muted" style="margin:.5rem 0 0">مفيش فصول متاحة عند المعلم ده دلوقتي.</p>'}
+      </div>`).join("");
+  }
+
   async function loadNotifications() {
     notifications = await api.listNotifications(30);
     renderNotifications();
@@ -84,7 +141,7 @@ if (session) {
   function renderClasses() {
     const box = ui.qs("#classesGrid");
     if (!classes.length) {
-      box.innerHTML = `<div class="card" style="grid-column:1/-1"><div class="empty">${ui.icon("book")}<strong>مشترك في فصول لسه</strong>اطلب من معلمك يضيفك بكود الفصل أو ببريدك.</div></div>`;
+      box.innerHTML = `<div class="card" style="grid-column:1/-1"><div class="empty">${ui.icon("book")}<strong>مشترك في فصول لسه</strong>افتح تبويب «المعلمين والفصول» وابعت طلب انضمام، أو اطلب من معلمك يضيفك بكود الفصل.</div></div>`;
       return;
     }
     box.innerHTML = classes.map((c) => `
@@ -221,6 +278,7 @@ if (session) {
   ui.qsa(".tab").forEach((t) => t.addEventListener("click", () => {
     showTab(t.dataset.tab);
     if (t.dataset.tab === "exams") loadExams();
+    if (t.dataset.tab === "teachers") loadTeachers();
     if (t.dataset.tab === "notifications") loadNotifications();
   }));
 
@@ -245,6 +303,21 @@ if (session) {
       ui.qs("#classMeta").textContent = c ? `المعلم: ${c.teacherName || "—"}` : "";
       await loadClass();
       showTab("lessons");
+      return;
+    }
+
+    const join = e.target.closest("[data-join-class]");
+    if (join) {
+      ui.setBusy(join, true, "بيتبعت…");
+      try {
+        await api.requestClassJoin(join.dataset.joinClass, "");
+        await loadTeachers();
+        await loadClasses();
+        ui.toast("الطلب اتبعت — استنى موافقة المعلم", "ok", 5000);
+      } catch (err) {
+        ui.toast(err.message || "تعذّر إرسال الطلب", "err");
+        ui.setBusy(join, false);
+      }
       return;
     }
 
