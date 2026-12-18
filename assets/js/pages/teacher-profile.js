@@ -87,12 +87,8 @@ if (session) {
 
     const subButtons = (isStudent && !canChat && !(req && req.status === "approved")) ? `
       <div class="row" style="gap:.5rem;margin-top:.7rem;flex-wrap:wrap">
-        ${prof.contentPrice > 0
-          ? `<button class="btn btn--primary btn--sm" type="button" data-subscribe="content">اطلب اشتراك المحتوى — ${money(prof.contentPrice)} / ${prof.contentDays} يوم</button>`
-          : `<button class="btn btn--primary btn--sm" type="button" data-subscribe="content">اطلب اشتراك المحتوى — مجاني</button>`}
-        ${prof.sessionPrice > 0
-          ? `<button class="btn btn--ghost btn--sm" type="button" data-subscribe="session">اطلب حصة — ${money(prof.sessionPrice)}</button>`
-          : `<button class="btn btn--ghost btn--sm" type="button" data-subscribe="session">اطلب حصة — مجاني</button>`}
+        <button class="btn btn--primary btn--sm" type="button" data-subscribe="content">اطلب اشتراك المحتوى — ${ui.priceLabel(prof.contentPrice, prof.contentDays)}</button>
+        <button class="btn btn--ghost btn--sm" type="button" data-subscribe="session">اطلب حصة — ${ui.priceLabel(prof.sessionPrice)}</button>
       </div>` : "";
 
     const previews = (prof.previews || []).length ? `
@@ -158,13 +154,15 @@ if (session) {
           <div class="card__head"><div><h3>الاشتراك والأسعار</h3>
             <p class="muted small">اشتراك المحتوى بيفتح دروس الفصول وملفاتها، واشتراك الحصة بيحجز حصة مع المعلم.</p></div></div>
           <div class="row" style="gap:.5rem;flex-wrap:wrap;margin-bottom:.6rem">
-            <span class="badge badge--active">المحتوى: ${prof.contentPrice > 0 ? money(prof.contentPrice) : "مجاني"}${prof.contentPrice > 0 ? ` / ${prof.contentDays} يوم` : ""}</span>
-            <span class="badge badge--pending">الحصة: ${prof.sessionPrice > 0 ? money(prof.sessionPrice) : "مجاني"}</span>
+            <span class="badge badge--active">المحتوى: ${ui.priceLabel(prof.contentPrice, prof.contentDays)}</span>
+            <span class="badge badge--pending">الحصة: ${ui.priceLabel(prof.sessionPrice)}</span>
             ${sub ? statusBadge(sub.status) : ""}
           </div>
           ${actionHtml}
           ${subButtons}
-          ${prof.paymentNote ? `<div class="notice notice--info" style="margin-top:.7rem"><span data-icon="info"></span><div class="small">${ui.esc(prof.paymentNote)}</div></div>` : ""}
+          ${(prof.contentPrice > 0 || prof.sessionPrice > 0) && prof.paymentNote
+            ? `<div class="notice notice--info" style="margin-top:.7rem"><span data-icon="info"></span><div class="small">${ui.esc(prof.paymentNote)}</div></div>`
+            : ""}
         </div>
 
         <div class="card">

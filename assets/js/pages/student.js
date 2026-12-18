@@ -124,7 +124,7 @@ if (session) {
           <div>
             <strong>${ui.esc(s.teacherName)}</strong>
             <div class="small muted" style="margin-top:.2rem">
-              ${s.kind === "session" ? "اشتراك حصة" : "اشتراك محتوى"} · ${Number(s.price || 0)} جنيه
+              ${s.kind === "session" ? "اشتراك حصة" : "اشتراك محتوى"} · ${ui.priceLabel(s.price)}
               ${s.endsOn ? ` · بينتهي ${ui.fmtDate(s.endsOn)}` : " · بدون تاريخ انتهاء"}
             </div>
             ${s.pendingPayments ? '<div class="tiny muted">فيه دفعة مستنية تأكيد المعلم</div>' : ""}
