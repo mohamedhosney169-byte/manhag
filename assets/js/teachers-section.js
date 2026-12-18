@@ -14,7 +14,7 @@ export function classJoinState(c) {
 export function priceText(t) {
   const parts = [];
   parts.push(`المحتوى ${ui.priceLabel(t.contentPrice, t.contentDays)}`);
-  parts.push(`الحصة ${ui.priceLabel(t.sessionPrice)}`);
+  parts.push(Number(t.sessionPrice || 0) > 0 ? `الحصة ${ui.priceLabel(t.sessionPrice)}` : "الحصة مجانية");
   return parts.join(" · ");
 }
 

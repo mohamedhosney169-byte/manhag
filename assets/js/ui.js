@@ -86,7 +86,7 @@ export function fmtDateTime(ts) {
 export function priceLabel(price, days) {
   const n = Number(price || 0);
   if (!Number.isFinite(n) || n <= 0) return "مجاني";
-  const amount = `${n.toLocaleString("ar-EG")} جنيه`;
+  const amount = `${n.toLocaleString("en-US")} جنيه`;
   const d = Number(days || 0);
   if (d >= 365) return `${amount} / سنة`;
   if (d >= 90) return `${amount} / 3 شهور`;
