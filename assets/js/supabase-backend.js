@@ -1318,6 +1318,58 @@ export function createSupabaseBackend(config) {
       return { id, isPreview: !!isPreview };
     },
 
+    /* ---------------------- المرحلة 5: اشتراك المعلم في المنصة ---------------------- */
+    async myPlatformSubscription() {
+      const { data, error } = await client.rpc("my_platform_subscription");
+      if (error) throw mapError(error);
+      return data || { role: null, canUseTools: true, status: "none", plans: [] };
+    },
+
+    async submitPlatformPayment({ planCode, amount, reference, proofFile, note }) {
+      const { data: session } = await client.auth.getSession();
+      const uid = session?.session?.user?.id;
+      if (!uid) throw fail("لازم تسجّل دخول الأول");
+      if (!proofFile) throw fail("ارفع صورة التحويل الأول");
+      const safe = String(proofFile.name || "proof").replace(/[^\w.\-\u0600-\u06FF]+/g, "_").slice(-80);
+      const path = `${uid}/platform/${Date.now()}-${safe}`;
+      const { error: upErr } = await client.storage.from("payments")
+        .upload(path, proofFile, { upsert: false, contentType: proofFile.type || "application/octet-stream" });
+      if (upErr) throw mapError(upErr);
+      const { data, error } = await client.rpc("submit_platform_payment", {
+        p_plan_code: planCode,
+        p_amount: amount === "" || amount === undefined || amount === null ? null : Number(amount),
+        p_reference: reference || null,
+        p_proof_path: path,
+        p_note: note || null
+      });
+      if (error) throw mapError(error);
+      return data;
+    },
+
+    async managerPlatformBoard() {
+      const { data, error } = await client.rpc("manager_platform_board");
+      if (error) throw mapError(error);
+      return data || { plans: [], payments: [], subscriptions: [], wallet: "" };
+    },
+
+    async savePlatformPlan({ code, name, price, days, active }) {
+      const { data, error } = await client.rpc("save_platform_plan", {
+        p_code: code, p_name: name || null,
+        p_price: Number(price || 0), p_days: Number(days || 30),
+        p_active: active !== false
+      });
+      if (error) throw mapError(error);
+      return data;
+    },
+
+    async confirmPlatformPayment(id, approve = true, note) {
+      const { data, error } = await client.rpc("confirm_platform_payment", {
+        p_payment: id, p_approve: !!approve, p_note: note || null
+      });
+      if (error) throw mapError(error);
+      return data;
+    },
+
     async childProgress(studentId) {
       const [{ data: attempts }, { data: subs }, { data: exams }] = await Promise.all([
         client.from("exam_attempts").select("*").eq("student_id", studentId),

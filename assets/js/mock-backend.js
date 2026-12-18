@@ -582,6 +582,13 @@ export function createMockBackend() {
     async setLessonPreview() { throw fail("not-configured"); },
     async setMaterialPreview() { throw fail("not-configured"); },
 
+    /* ------------------------------ المرحلة 5 ------------------------------ */
+    async myPlatformSubscription() { return { role: null, canUseTools: true, status: "none", plans: [] }; },
+    async submitPlatformPayment() { throw fail("not-configured"); },
+    async managerPlatformBoard() { return { plans: [], payments: [], subscriptions: [], wallet: "" }; },
+    async savePlatformPlan() { throw fail("not-configured"); },
+    async confirmPlatformPayment() { throw fail("not-configured"); },
+
     async resetDemoData() {
       localStorage.removeItem(DB_KEY);
       localStorage.removeItem(SESSION_KEY);
