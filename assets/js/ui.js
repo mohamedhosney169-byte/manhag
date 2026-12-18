@@ -185,6 +185,7 @@ export function avatarHTML(profile, size = "") {
 function navItems(role) {
   const items = [
     { key: "home", href: "home.html", label: "الرئيسية", icon: "home" },
+    { key: "wallet", href: "wallet.html", label: "الرصيد", icon: "chart" },
     { key: "manager", href: "manager.html", label: "لوحة المدير", icon: "shield", roles: ["manager"] },
     { key: "subscriptions", href: "subscriptions.html", label: "الاشتراكات", icon: "chart", roles: ["manager"] },
     { key: "teacher", href: "teacher.html", label: "لوحة المعلم", icon: "book", roles: ["teacher", "manager"] },
