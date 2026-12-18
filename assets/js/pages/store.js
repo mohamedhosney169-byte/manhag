@@ -66,18 +66,41 @@ if (session) {
     ui.qs("#courseMeta").textContent = `${c.teacherName} · ${ui.priceLabel(c.price)} · ${(c.lessons || []).length} درس`;
 
     const lessons = c.lessons || [];
+    const prog = c.progress || { done: 0, total: lessons.length };
     ui.qs("#courseBody").innerHTML = `
       ${c.description ? `<p class="small" style="white-space:pre-wrap">${ui.esc(c.description)}</p>` : ""}
+      ${prog.total ? `<div class="tiny muted">تقدمك: ${Number(prog.done || 0)} من ${Number(prog.total)} درس</div>` : ""}
       <div>
         <strong class="small">الدروس</strong>
         ${lessons.length ? lessons.map((l) => `
-          <div style="border-bottom:1px solid var(--line);padding:.45rem 0">
-            <strong class="small">${ui.esc(l.title)}</strong>
+          <div style="border-bottom:1px solid var(--line);padding:.55rem 0">
+            <div class="row row--between" style="gap:.5rem">
+              <strong class="small">${ui.esc(l.title)}${l.isPreview ? ' <span class="badge badge--active">معاينة</span>' : ""}</strong>
+              ${l.completed ? '<span class="badge badge--active">تم</span>' : ""}
+            </div>
+            ${l.videoPath
+              ? `<video class="lesson-video" controls preload="metadata" data-video="${ui.esc(l.videoPath)}" style="width:100%;max-height:240px;border-radius:10px;margin-top:.4rem;background:#000"></video>`
+              : ""}
             ${l.content
               ? `<div class="small muted" style="white-space:pre-wrap;margin-top:.25rem">${ui.esc(l.content)}</div>`
-              : `<div class="tiny muted">🔒 المحتوى بيفتح بعد الشراء</div>`}
+              : (l.videoPath ? "" : `<div class="tiny muted">🔒 المحتوى بيفتح بعد الشراء</div>`)}
+            ${c.enrolled && !l.completed
+              ? `<button class="btn btn--ghost btn--sm" type="button" data-done-lesson="${ui.esc(l.id)}" style="margin-top:.4rem">علّم كـ مكتمل</button>`
+              : ""}
           </div>`).join("") : '<p class="small muted">المعلم لسه مضافش دروس.</p>'}
       </div>`;
+
+    // لينكات الفيديو الموقّعة (المشتري/المعلم/المدير، والمعاينة للكل)
+    ui.qsa("#courseBody video[data-video]").forEach(async (v) => {
+      try {
+        const url = await api.lessonVideoUrl(v.dataset.video);
+        if (url) v.src = url;
+      } catch (err) {
+        v.replaceWith(Object.assign(document.createElement("div"), {
+          className: "tiny muted", textContent: "الفيديو مش متاح لك"
+        }));
+      }
+    });
 
     const buy = ui.qs("#buyBox");
     if (c.enrolled) {
@@ -104,6 +127,22 @@ if (session) {
   ui.qs("#storeGrid").addEventListener("click", (e) => {
     const card = e.target.closest("[data-course]");
     if (card) openCourse(card.dataset.course);
+  });
+
+  document.addEventListener("click", async (e) => {
+    const done = e.target.closest("[data-done-lesson]");
+    if (done) {
+      ui.setBusy(done, true, "…");
+      try {
+        await api.markLessonProgress(done.dataset.doneLesson, null, true);
+        await openCourse(current.id);
+        ui.toast("اتسجل إنك خلصت الدرس", "ok", 2500);
+      } catch (err) {
+        ui.toast(err.message || "تعذّر تسجيل التقدم", "err");
+        ui.setBusy(done, false);
+      }
+      return;
+    }
   });
 
   document.addEventListener("click", async (e) => {
