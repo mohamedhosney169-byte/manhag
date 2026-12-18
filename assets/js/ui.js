@@ -229,7 +229,7 @@ export function renderShell({ active = "", profile, title = "", subtitle = "" })
             <div class="sidebar__user-role">@${esc(profile?.meta?.username || "—")}</div>
           </div>
         </div>
-        <button class="btn btn--ghost btn--sm btn--block" id="logoutBtn" type="button" style="margin-top:.5rem">
+        <button class="btn btn--ghost btn--sm btn--block" id="logoutBtn" type="button" data-logout style="margin-top:.5rem">
           ${icon("logout")} خروج
         </button>
       </div>`;
