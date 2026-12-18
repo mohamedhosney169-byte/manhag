@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>لوحة المعلم — منهاج</title>
+  <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/styles.css">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("edu_theme");
+        if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+        else if (window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="app__main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page">
+        <div class="page__head row row--between" style="align-items:flex-start">
+          <div>
+            <h1>لوحة المعلم</h1>
+            <p class="muted">فصولك، طلابك، منهجك، حصصك واختباراتك</p>
+          </div>
+          <button class="btn btn--primary" type="button" id="newClassBtn">+ فصل جديد</button>
+        </div>
+
+        <div class="card" id="classBar" hidden style="margin-bottom:1rem">
+          <div class="row" style="gap:.6rem">
+            <label class="label" for="classSelect" style="margin:0">الفصل الحالي</label>
+            <select class="select grow" id="classSelect" style="max-width:420px"></select>
+            <span class="small muted" id="classMeta"></span>
+          </div>
+        </div>
+
+        <div class="tabs" role="tablist">
+          <button class="tab is-active" type="button" data-tab="classes" role="tab">فصولي</button>
+          <button class="tab" type="button" data-tab="students" role="tab">الطلاب <span class="count" id="studentsCount" hidden>0</span></button>
+          <button class="tab" type="button" data-tab="curriculum" role="tab">المنهج</button>
+          <button class="tab" type="button" data-tab="exams" role="tab">الاختبارات</button>
+          <button class="tab" type="button" data-tab="sessions" role="tab">جدول الحصص</button>
+          <button class="tab" type="button" data-tab="notifications" role="tab">الإشعارات</button>
+          <button class="tab" type="button" data-tab="chat" role="tab">الدردشة</button>
+        </div>
+
+        <!-- فصولي -->
+        <section id="tab-classes">
+          <div id="classesGrid" class="grid grid--2"></div>
+        </section>
+
+        <!-- الطلاب -->
+        <section id="tab-students" hidden>
+          <div class="card" style="margin-bottom:1rem">
+            <div class="card__head">
+              <div><h3>إضافة طالب</h3><p class="muted small">بالبريد الإلكتروني أو اسم المستخدم. الطالب لازم يكون حسابه نشط.</p></div>
+            </div>
+            <form id="addStudentForm" class="row" style="gap:.6rem;align-items:flex-start">
+              <input class="input grow" id="studentIdentifier" placeholder="student@example.com أو student.name" dir="ltr" required>
+              <button class="btn btn--primary" type="submit" id="addStudentBtn">إضافة</button>
+            </form>
+            <p class="formerror" id="studentError" hidden style="margin-top:.6rem"></p>
+          </div>
+          <div class="card card--flush">
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th>الطالب</th><th>البريد</th><th>تاريخ الانضمام</th><th style="text-align:end">إجراءات</th></tr></thead>
+                <tbody id="studentsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- المنهج -->
+        <section id="tab-curriculum" hidden>
+          <div class="grid grid--2">
+            <div class="card">
+              <div class="card__head">
+                <div><h3>الوحدات</h3><p class="muted small">قسّم المنهج لوحدات، وبعدها ضيف الدروس</p></div>
+              </div>
+              <form id="unitForm" class="row" style="gap:.5rem">
+                <input class="input grow" id="unitTitle" placeholder="اسم الوحدة (مثال: الوحدة الأولى)" required>
+                <button class="btn btn--primary btn--sm" type="submit">إضافة وحدة</button>
+              </form>
+              <div id="unitsList" class="stack" style="margin-top:1rem"></div>
+            </div>
+            <div class="card">
+              <div class="card__head">
+                <div><h3>إضافة درس</h3><p class="muted small">عنوان + شرح + ملف اختياري</p></div>
+              </div>
+              <form id="lessonForm">
+                <div class="field"><label for="lessonTitle">عنوان الدرس</label><input class="input" id="lessonTitle" required></div>
+                <div class="field"><label for="lessonUnit">الوحدة</label><select class="select" id="lessonUnit"><option value="">بدون وحدة</option></select></div>
+                <div class="field"><label for="lessonContent">نص الشرح</label><textarea class="textarea" id="lessonContent" placeholder="اكتب شرح الدرس…"></textarea></div>
+                <div class="row" style="gap:.5rem">
+                  <div class="field grow"><label for="lessonFile">كتاب / ملف (اختياري)</label><input class="input" id="lessonFile" type="file"></div>
+                  <div class="field" style="width:110px"><label for="lessonOrder">الترتيب</label><input class="input" id="lessonOrder" type="number" min="0" value="0"></div>
+                </div>
+                <p class="formerror" id="lessonError" hidden></p>
+                <button class="btn btn--primary btn--block" type="submit" id="lessonSubmit">حفظ الدرس</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:1rem">
+            <div class="card__head"><div><h3>دروس الفصل</h3><p class="muted small">مرتبة حسب الترتيب والوحدة</p></div></div>
+            <div id="lessonsList"></div>
+          </div>
+        </section>
+
+        <!-- الاختبارات -->
+        <section id="tab-exams" hidden>
+          <div class="card card--flush" style="margin-bottom:1rem">
+            <div class="row row--between" style="padding:.9rem">
+              <div><h3 style="margin:0">اختبارات الفصل</h3><p class="muted small" style="margin:0">أسئلة اختيار من متعدد + موعد فتح وقفل + نشر</p></div>
+              <button class="btn btn--primary btn--sm" type="button" id="newExamBtn">+ اختبار جديد</button>
+            </div>
+            <div id="examsList" style="padding:0 1rem 1rem"></div>
+          </div>
+        </section>
+
+        <!-- جدول الحصص -->
+        <section id="tab-sessions" hidden>
+          <div class="card card--flush" style="margin-bottom:1rem">
+            <div class="row row--between" style="padding:.9rem">
+              <div><h3 style="margin:0">جدول الحصص</h3><p class="muted small" style="margin:0">الحصة «الشغالة دلوقتي» بتظهر للطلاب</p></div>
+              <button class="btn btn--primary btn--sm" type="button" id="newSessionBtn">+ حصة</button>
+            </div>
+            <div id="sessionsList" style="padding:0 1rem 1rem"></div>
+          </div>
+        </section>
+
+        <!-- الإشعارات -->
+        <section id="tab-notifications" hidden>
+          <div class="grid grid--2">
+            <div class="card">
+              <div class="card__head"><div><h3>إرسال تنبيه</h3><p class="muted small">لكل الفصل أو لطالب واحد</p></div></div>
+              <form id="notifyForm">
+                <div class="field"><label for="notifyTarget">المستهدف</label>
+                  <select class="select" id="notifyTarget"><option value="">كل طلاب الفصل</option></select>
+                </div>
+                <div class="field"><label for="notifyTitle">العنوان</label><input class="input" id="notifyTitle" required></div>
+                <div class="field"><label for="notifyBody">النص</label><textarea class="textarea" id="notifyBody"></textarea></div>
+                <p class="formerror" id="notifyError" hidden></p>
+                <button class="btn btn--primary btn--block" type="submit" id="notifySubmit">إرسال التنبيه</button>
+              </form>
+            </div>
+            <div class="card">
+              <div class="card__head"><div><h3>آخر التنبيهات</h3><p class="muted small">اللي بعتّه في كل فصولك</p></div></div>
+              <div id="notificationsList"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- الدردشة -->
+        <section id="tab-chat" hidden>
+          <div class="grid grid--2">
+            <div class="card">
+              <div class="card__head">
+                <div><h3>دردشة الفصل</h3><p class="muted small">كل الطلاب المشتركين بيشوفوها</p></div>
+                <button class="btn btn--ghost btn--sm" type="button" id="refreshChatBtn">تحديث</button>
+              </div>
+              <div id="classChat" class="stack" style="max-height:420px;overflow-y:auto;margin-bottom:.8rem"></div>
+              <form id="classChatForm" class="row" style="gap:.5rem">
+                <input class="input grow" id="classChatInput" placeholder="اكتب رسالة للفصل…" required>
+                <button class="btn btn--primary" type="submit">إرسال</button>
+              </form>
+            </div>
+            <div class="card">
+              <div class="card__head">
+                <div><h3>رسالة لطالب</h3><p class="muted small">محادثة فردية مع طالب من الفصل</p></div>
+              </div>
+              <div class="field">
+                <label for="dmStudent">الطالب</label>
+                <select class="select" id="dmStudent"></select>
+              </div>
+              <div id="dmChat" class="stack" style="max-height:320px;overflow-y:auto;margin-bottom:.8rem"></div>
+              <form id="dmForm" class="row" style="gap:.5rem">
+                <input class="input grow" id="dmInput" placeholder="اكتب رسالة…" required>
+                <button class="btn btn--primary" type="submit">إرسال</button>
+              </form>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- فصل جديد / تعديل -->
+  <div class="modal" id="classModal" hidden>
+    <div class="modal__dialog" role="dialog" aria-modal="true" aria-labelledby="classModalTitle">
+      <h3 id="classModalTitle">فصل جديد</h3>
+      <form id="classForm">
+        <input type="hidden" id="clsId">
+        <div class="field"><label for="clsName">اسم الفصل *</label><input class="input" id="clsName" required></div>
+        <div class="field"><label for="clsGrade">الصف الدراسي</label><input class="input" id="clsGrade" placeholder="مثال: الصف الثالث الإعدادي"></div>
+        <div class="field"><label for="clsDesc">وصف مختصر</label><textarea class="textarea" id="clsDesc" style="min-height:80px"></textarea></div>
+        <p class="formerror" id="classError" hidden></p>
+        <div class="modal__foot">
+          <button class="btn btn--ghost" type="button" data-close="classModal">إلغاء</button>
+          <button class="btn btn--primary" type="submit" id="classSubmit">حفظ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- اختبار جديد -->
+  <div class="modal" id="examModal" hidden>
+    <div class="modal__dialog" role="dialog" aria-modal="true" aria-labelledby="examModalTitle" style="max-width:620px">
+      <h3 id="examModalTitle">اختبار جديد</h3>
+      <form id="examForm">
+        <div class="field"><label for="exTitle">عنوان الاختبار *</label><input class="input" id="exTitle" required></div>
+        <div class="row" style="gap:.5rem">
+          <div class="field grow"><label for="exOpens">يفتح</label><input class="input" id="exOpens" type="datetime-local"></div>
+          <div class="field grow"><label for="exCloses">يقفل</label><input class="input" id="exCloses" type="datetime-local"></div>
+          <div class="field" style="width:120px"><label for="exDuration">المدة (د)</label><input class="input" id="exDuration" type="number" min="0" placeholder="45"></div>
+        </div>
+        <hr class="hr">
+        <div class="row row--between" style="margin-bottom:.5rem">
+          <strong class="small">الأسئلة</strong>
+          <button class="btn btn--ghost btn--sm" type="button" id="addQuestionBtn">+ سؤال</button>
+        </div>
+        <div id="questionsList" class="stack"></div>
+        <p class="formerror" id="examError" hidden></p>
+        <div class="modal__foot">
+          <button class="btn btn--ghost" type="button" data-close="examModal">إلغاء</button>
+          <button class="btn btn--primary" type="submit" id="examSubmit">حفظ الاختبار</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- حصة جديدة -->
+  <div class="modal" id="sessionModal" hidden>
+    <div class="modal__dialog" role="dialog" aria-modal="true" aria-labelledby="sessionModalTitle">
+      <h3 id="sessionModalTitle">حصة جديدة</h3>
+      <form id="sessionForm">
+        <div class="field"><label for="ssTitle">عنوان الحصة *</label><input class="input" id="ssTitle" required></div>
+        <div class="row" style="gap:.5rem">
+          <div class="field grow"><label for="ssStart">تبدأ</label><input class="input" id="ssStart" type="datetime-local" required></div>
+          <div class="field grow"><label for="ssEnd">تنتهي</label><input class="input" id="ssEnd" type="datetime-local"></div>
+        </div>
+        <div class="field"><label for="ssPlace">المكان</label><input class="input" id="ssPlace" placeholder="قاعة 2 / أونلاين"></div>
+        <div class="field"><label for="ssUrl">رابط الحصة (اختياري)</label><input class="input" id="ssUrl" type="url" dir="ltr" placeholder="https://meet.google.com/…"></div>
+        <p class="formerror" id="sessionError" hidden></p>
+        <div class="modal__foot">
+          <button class="btn btn--ghost" type="button" data-close="sessionModal">إلغاء</button>
+          <button class="btn btn--primary" type="submit" id="sessionSubmit">حفظ الحصة</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts"></div>
+  <script type="module" src="../assets/js/pages/teacher.js"></script>
+</body>
+</html>
