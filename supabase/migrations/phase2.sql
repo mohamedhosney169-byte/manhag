@@ -17,6 +17,9 @@
 -- ---------------------------------------------------------------------------
 alter table public.profiles add column if not exists specialization text;
 
+-- الدوال بتتكلم عن جداول بتتعمل بعدها في نفس الملف، فبنوقف تحقق بوستجريس من الجسم وقت الإنشاء.
+set check_function_bodies = off;
+
 -- ---------------------------------------------------------------------------
 -- 1) دوال مساعدة
 -- ---------------------------------------------------------------------------
@@ -427,8 +430,8 @@ create policy materials_objects_delete on storage.objects for delete to authenti
 -- ---------------------------------------------------------------------------
 do $$
 begin
-  begin alter publication supabase_realtime add table public.messages; exception when duplicate_object then null; end;
-  begin alter publication supabase_realtime add table public.notifications; exception when duplicate_object then null; end;
+  begin alter publication supabase_realtime add table public.messages; exception when duplicate_object or undefined_object then null; when others then raise warning 'realtime messages: %', sqlerrm; end;
+  begin alter publication supabase_realtime add table public.notifications; exception when duplicate_object or undefined_object then null; when others then raise warning 'realtime notifications: %', sqlerrm; end;
 end $$;
 
 -- ---------------------------------------------------------------------------
@@ -461,3 +464,6 @@ language sql stable security definer set search_path = public, pg_temp as $$
 $$;
 
 grant execute on function public.find_user_for_class(text) to authenticated;
+
+-- إرجاع الإعداد الافتراضي بعد ما خلصنا
+set check_function_bodies = on;

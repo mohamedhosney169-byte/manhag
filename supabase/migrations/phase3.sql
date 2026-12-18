@@ -14,9 +14,26 @@
 --    notifications (تحديث مقروء)               تعليم الإشعار كمقروء
 -- ============================================================================
 
+-- بعض الدوال/السياسات بتتكلم عن جداول بتتعمل بعدها في نفس الملف.
+set check_function_bodies = off;
+
 -- ---------------------------------------------------------------------------
 -- 1) الواجبات
 -- ---------------------------------------------------------------------------
+
+-- جدول ربط ولي الأمر (بيستعمله سياسات الواجبات والاختبارات تحت، فبيتعمل الأول)
+create table if not exists public.parent_links (
+  parent_id    uuid not null references public.profiles (id) on delete cascade,
+  student_id   uuid not null references public.profiles (id) on delete cascade,
+  status       text not null default 'pending',
+  requested_at timestamptz not null default now(),
+  approved_at  timestamptz,
+  primary key (parent_id, student_id)
+);
+
+create index if not exists parent_links_student_idx on public.parent_links (student_id);
+
+
 create table if not exists public.assignments (
   id          uuid primary key default gen_random_uuid(),
   class_id    uuid not null references public.classes (id) on delete cascade,
@@ -177,17 +194,6 @@ grant execute on function public.submit_exam(uuid, jsonb) to authenticated;
 -- ---------------------------------------------------------------------------
 -- 3) ربط ولي الأمر بالطالب
 -- ---------------------------------------------------------------------------
-create table if not exists public.parent_links (
-  parent_id    uuid not null references public.profiles (id) on delete cascade,
-  student_id   uuid not null references public.profiles (id) on delete cascade,
-  status       text not null default 'pending',
-  requested_at timestamptz not null default now(),
-  approved_at  timestamptz,
-  primary key (parent_id, student_id)
-);
-
-create index if not exists parent_links_student_idx on public.parent_links (student_id);
-
 alter table public.parent_links enable row level security;
 
 drop policy if exists parent_links_select on public.parent_links;
@@ -395,3 +401,6 @@ create policy submissions_objects_read on storage.objects for select to authenti
       or public.is_manager()
     )
   );
+
+-- إرجاع الإعداد الافتراضي بعد ما خلصنا
+set check_function_bodies = on;
