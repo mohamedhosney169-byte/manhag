@@ -504,6 +504,41 @@ export function createMockBackend() {
       return db.subscriptions[id];
     },
 
+
+    /* ------------------------------ المرحلة 2 (محتاجة قاعدة بيانات حقيقية) ------------------------------ */
+    async listClasses() { return []; },
+    async classStudents() { return []; },
+    async listUnits() { return []; },
+    async listLessons() { return []; },
+    async listMaterials() { return []; },
+    async listExams() { return []; },
+    async listSessions() { return []; },
+    async listNotifications() { return []; },
+    async listClassMessages() { return []; },
+    async listDirectMessages() { return []; },
+    async findUserForClass() { return null; },
+    async createClass() { throw fail("not-configured"); },
+    async updateClass() { throw fail("not-configured"); },
+    async deleteClass() { throw fail("not-configured"); },
+    async addStudentToClass() { throw fail("not-configured"); },
+    async removeStudentFromClass() { throw fail("not-configured"); },
+    async createUnit() { throw fail("not-configured"); },
+    async deleteUnit() { throw fail("not-configured"); },
+    async saveLesson() { throw fail("not-configured"); },
+    async deleteLesson() { throw fail("not-configured"); },
+    async uploadMaterial() { throw fail("not-configured"); },
+    async materialUrl() { throw fail("not-configured"); },
+    async deleteMaterial() { throw fail("not-configured"); },
+    async createExam() { throw fail("not-configured"); },
+    async publishExam() { throw fail("not-configured"); },
+    async deleteExam() { throw fail("not-configured"); },
+    async createSession() { throw fail("not-configured"); },
+    async setSessionStatus() { throw fail("not-configured"); },
+    async deleteSession() { throw fail("not-configured"); },
+    async createNotification() { throw fail("not-configured"); },
+    async sendClassMessage() { throw fail("not-configured"); },
+    async sendDirectMessage() { throw fail("not-configured"); },
+
     async resetDemoData() {
       localStorage.removeItem(DB_KEY);
       localStorage.removeItem(SESSION_KEY);

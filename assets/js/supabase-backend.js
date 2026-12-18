@@ -80,6 +80,7 @@ export function toProfile(row) {
       fullName: row.full_name || "",
       phone: row.phone || "",
       bio: row.bio || "",
+      specialization: row.specialization || "",
       photoURL: row.photo_url || "",
       updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : null
     },
@@ -307,6 +308,7 @@ export function createSupabaseBackend(config) {
           full_name: patch.fullName,
           phone: patch.phone ?? null,
           bio: patch.bio ?? null,
+          specialization: patch.specialization ?? null,
           photo_url: patch.photoURL ?? null
         })
         .eq("id", id);
@@ -564,6 +566,368 @@ export function createSupabaseBackend(config) {
       const { error } = await client.from("subscriptions").update({ status: "cancelled" }).eq("id", id);
       if (error) throw mapError(error);
       return { id, status: "cancelled" };
+    },
+
+    /* ==========================================================================
+       المرحلة 2 — أدوات المعلم
+       ========================================================================== */
+
+    /* ------------------------------ الفصول ------------------------------ */
+    async listClasses() {
+      const { data, error } = await client.from("classes").select("*").order("created_at", { ascending: false });
+      if (error) throw mapError(error);
+      const { data: members } = await client.from("class_members").select("class_id");
+      const counts = {};
+      (members || []).forEach((m) => { counts[m.class_id] = (counts[m.class_id] || 0) + 1; });
+      return (data || []).map((c) => ({
+        id: c.id, teacherId: c.teacher_id, name: c.name, description: c.description || "",
+        gradeLevel: c.grade_level || "", inviteCode: c.invite_code, isActive: c.is_active,
+        studentCount: counts[c.id] || 0,
+        createdAt: c.created_at ? new Date(c.created_at).getTime() : null
+      }));
+    },
+
+    async createClass({ name, description, gradeLevel }) {
+      const { data: session } = await client.auth.getSession();
+      const uid = session?.session?.user?.id;
+      if (!uid) throw fail("لازم تسجّل دخول الأول");
+      const { data, error } = await client.from("classes")
+        .insert({ teacher_id: uid, name, description: description || null, grade_level: gradeLevel || null })
+        .select("id").single();
+      if (error) throw mapError(error);
+      return { id: data.id };
+    },
+
+    async updateClass(id, patch) {
+      const row = {};
+      if (patch.name !== undefined) row.name = patch.name;
+      if (patch.description !== undefined) row.description = patch.description || null;
+      if (patch.gradeLevel !== undefined) row.grade_level = patch.gradeLevel || null;
+      const { error } = await client.from("classes").update(row).eq("id", id);
+      if (error) throw mapError(error);
+      return { id };
+    },
+
+    async deleteClass(id) {
+      const { error } = await client.from("classes").delete().eq("id", id);
+      if (error) throw mapError(error);
+      return { id };
+    },
+
+    async classStudents(classId) {
+      const { data: members, error } = await client.from("class_members")
+        .select("student_id, joined_at").eq("class_id", classId).order("joined_at", { ascending: true });
+      if (error) throw mapError(error);
+      const ids = (members || []).map((m) => m.student_id);
+      if (!ids.length) return [];
+      const { data: profiles, error: pErr } = await client.from("profiles")
+        .select("id, username, email, full_name, phone, role, status").in("id", ids);
+      if (pErr) throw mapError(pErr);
+      const byId = {};
+      (profiles || []).forEach((p) => { byId[p.id] = p; });
+      return (members || []).map((m) => ({
+        uid: m.student_id,
+        joinedAt: m.joined_at ? new Date(m.joined_at).getTime() : null,
+        username: byId[m.student_id]?.username || "",
+        email: byId[m.student_id]?.email || "",
+        fullName: byId[m.student_id]?.full_name || "",
+        phone: byId[m.student_id]?.phone || "",
+        status: byId[m.student_id]?.status || "active"
+      }));
+    },
+
+    async findUserForClass(identifier) {
+      const { data, error } = await client.rpc("find_user_for_class", { p_identifier: identifier });
+      if (error) throw mapError(error);
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row) return null;
+      return { uid: row.id, fullName: row.full_name, username: row.username, email: row.email, role: row.role };
+    },
+
+    async addStudentToClass(classId, studentId) {
+      const { error } = await client.from("class_members")
+        .insert({ class_id: classId, student_id: studentId });
+      if (error) throw mapError(error);
+      return { classId, studentId };
+    },
+
+    async removeStudentFromClass(classId, studentId) {
+      const { error } = await client.from("class_members")
+        .delete().eq("class_id", classId).eq("student_id", studentId);
+      if (error) throw mapError(error);
+      return { classId, studentId };
+    },
+
+    /* ------------------------------ المنهج ------------------------------ */
+    async listUnits(classId) {
+      const { data, error } = await client.from("units").select("*")
+        .eq("class_id", classId).order("sort_order", { ascending: true });
+      if (error) throw mapError(error);
+      return (data || []).map((u) => ({
+        id: u.id, classId: u.class_id, title: u.title, sortOrder: u.sort_order
+      }));
+    },
+
+    async createUnit({ classId, title, sortOrder }) {
+      const { data, error } = await client.from("units")
+        .insert({ class_id: classId, title, sort_order: Number(sortOrder || 0) })
+        .select("id").single();
+      if (error) throw mapError(error);
+      return { id: data.id };
+    },
+
+    async deleteUnit(id) {
+      const { error } = await client.from("units").delete().eq("id", id);
+      if (error) throw mapError(error);
+      return { id };
+    },
+
+    async listLessons(classId) {
+      const { data, error } = await client.from("lessons").select("*")
+        .eq("class_id", classId).order("sort_order", { ascending: true });
+      if (error) throw mapError(error);
+      return (data || []).map((l) => ({
+        id: l.id, classId: l.class_id, unitId: l.unit_id, title: l.title,
+        content: l.content || "", sortOrder: l.sort_order, isPublished: l.is_published
+      }));
+    },
+
+    async saveLesson({ id, classId, unitId, title, content, sortOrder, isPublished }) {
+      const row = {
+        class_id: classId, unit_id: unitId || null, title,
+        content: content || null, sort_order: Number(sortOrder || 0),
+        is_published: isPublished !== false
+      };
+      if (id) {
+        const { error } = await client.from("lessons").update(row).eq("id", id);
+        if (error) throw mapError(error);
+        return { id };
+      }
+      const { data, error } = await client.from("lessons").insert(row).select("id").single();
+      if (error) throw mapError(error);
+      return { id: data.id };
+    },
+
+    async deleteLesson(id) {
+      const { error } = await client.from("lessons").delete().eq("id", id);
+      if (error) throw mapError(error);
+      return { id };
+    },
+
+    /* ------------------------------ المواد والملفات ------------------------------ */
+    async listMaterials(classId) {
+      const { data, error } = await client.from("materials").select("*")
+        .eq("class_id", classId).order("created_at", { ascending: false });
+      if (error) throw mapError(error);
+      return (data || []).map((m) => ({
+        id: m.id, classId: m.class_id, lessonId: m.lesson_id, title: m.title,
+        filePath: m.file_path, fileName: m.file_name, mimeType: m.mime_type,
+        sizeBytes: Number(m.size_bytes || 0),
+        createdAt: m.created_at ? new Date(m.created_at).getTime() : null
+      }));
+    },
+
+    async uploadMaterial({ classId, lessonId, title, file }) {
+      const { data: session } = await client.auth.getSession();
+      const uid = session?.session?.user?.id;
+      if (!uid) throw fail("لازم تسجّل دخول الأول");
+      const safeName = String(file.name || "file").replace(/[^\w.\-\u0600-\u06FF]+/g, "_").slice(-80);
+      const path = `${classId}/${uid}/${Date.now()}-${safeName}`;
+      const { error: upErr } = await client.storage.from("materials")
+        .upload(path, file, { cacheControl: "3600", upsert: false, contentType: file.type || "application/octet-stream" });
+      if (upErr) throw mapError(upErr);
+      const { data, error } = await client.from("materials").insert({
+        class_id: classId, lesson_id: lessonId || null, teacher_id: uid,
+        title: title || file.name, file_path: path, file_name: file.name,
+        mime_type: file.type || null, size_bytes: file.size || null
+      }).select("id").single();
+      if (error) throw mapError(error);
+      return { id: data.id, path };
+    },
+
+    async materialUrl(path, seconds = 3600) {
+      const { data, error } = await client.storage.from("materials").createSignedUrl(path, seconds);
+      if (error) throw mapError(error);
+      return data.signedUrl;
+    },
+
+    async deleteMaterial(id, path) {
+      if (path) {
+        const { error: rmErr } = await client.storage.from("materials").remove([path]);
+        if (rmErr) console.warn("storage remove:", rmErr.message);
+      }
+      const { error } = await client.from("materials").delete().eq("id", id);
+      if (error) throw mapError(error);
+      return { id };
+    },
+
+    /* ------------------------------ الاختبارات ------------------------------ */
+    async listExams(classId) {
+      const { data, error } = await client.from("exams").select("*")
+        .eq("class_id", classId).order("created_at", { ascending: false });
+      if (error) throw mapError(error);
+      const ids = (data || []).map((e) => e.id);
+      let questions = [];
+      if (ids.length) {
+        const { data: qs } = await client.from("exam_questions").select("*").in("exam_id", ids);
+        questions = qs || [];
+      }
+      return (data || []).map((e) => {
+        const qs = questions.filter((q) => q.exam_id === e.id)
+          .sort((a, b) => a.sort_order - b.sort_order);
+        return {
+          id: e.id, classId: e.class_id, title: e.title, description: e.description || "",
+          opensAt: e.opens_at, closesAt: e.closes_at, durationMinutes: e.duration_minutes,
+          isPublished: e.is_published,
+          createdAt: e.created_at ? new Date(e.created_at).getTime() : null,
+          questions: qs.map((q) => ({
+            id: q.id, question: q.question, options: q.options || [],
+            correctIndex: q.correct_index, points: Number(q.points)
+          })),
+          totalPoints: qs.reduce((s, q) => s + Number(q.points || 0), 0)
+        };
+      });
+    },
+
+    async createExam({ classId, title, description, opensAt, closesAt, durationMinutes, questions }) {
+      const { data: session } = await client.auth.getSession();
+      const uid = session?.session?.user?.id;
+      if (!uid) throw fail("لازم تسجّل دخول الأول");
+      const { data, error } = await client.from("exams").insert({
+        class_id: classId, teacher_id: uid, title, description: description || null,
+        opens_at: opensAt || null, closes_at: closesAt || null,
+        duration_minutes: durationMinutes ? Number(durationMinutes) : null
+      }).select("id").single();
+      if (error) throw mapError(error);
+
+      const rows = (questions || []).map((q, i) => ({
+        exam_id: data.id, question: q.question, options: q.options,
+        correct_index: Number(q.correctIndex || 0), points: Number(q.points || 1), sort_order: i
+      }));
+      if (rows.length) {
+        const { error: qErr } = await client.from("exam_questions").insert(rows);
+        if (qErr) throw mapError(qErr);
+      }
+      return { id: data.id };
+    },
+
+    async publishExam(examId, studentIds) {
+      const { error } = await client.from("exams").update({ is_published: true }).eq("id", examId);
+      if (error) throw mapError(error);
+      if (studentIds && studentIds.length) {
+        const rows = studentIds.map((sid) => ({ exam_id: examId, student_id: sid }));
+        const { error: aErr } = await client.from("exam_assignments")
+          .upsert(rows, { onConflict: "exam_id,student_id" });
+        if (aErr) throw mapError(aErr);
+      }
+      return { examId, assigned: (studentIds || []).length };
+    },
+
+    async deleteExam(id) {
+      const { error } = await client.from("exams").delete().eq("id", id);
+      if (error) throw mapError(error);
+      return { id };
+    },
+
+    /* ------------------------------ جدول الحصص ------------------------------ */
+    async listSessions(classId) {
+      const { data, error } = await client.from("class_sessions").select("*")
+        .eq("class_id", classId).order("starts_at", { ascending: true });
+      if (error) throw mapError(error);
+      return (data || []).map((s) => ({
+        id: s.id, classId: s.class_id, title: s.title, startsAt: s.starts_at, endsAt: s.ends_at,
+        location: s.location || "", meetingUrl: s.meeting_url || "", status: s.status
+      }));
+    },
+
+    async createSession({ classId, title, startsAt, endsAt, location, meetingUrl }) {
+      const { data: session } = await client.auth.getSession();
+      const uid = session?.session?.user?.id;
+      if (!uid) throw fail("لازم تسجّل دخول الأول");
+      const { data, error } = await client.from("class_sessions").insert({
+        class_id: classId, teacher_id: uid, title, starts_at: startsAt,
+        ends_at: endsAt || null, location: location || null, meeting_url: meetingUrl || null
+      }).select("id").single();
+      if (error) throw mapError(error);
+      return { id: data.id };
+    },
+
+    async setSessionStatus(id, status) {
+      const { error } = await client.from("class_sessions").update({ status }).eq("id", id);
+      if (error) throw mapError(error);
+      return { id, status };
+    },
+
+    async deleteSession(id) {
+      const { error } = await client.from("class_sessions").delete().eq("id", id);
+      if (error) throw mapError(error);
+      return { id };
+    },
+
+    /* ------------------------------ الإشعارات ------------------------------ */
+    async listNotifications(limit = 30) {
+      const { data, error } = await client.from("notifications").select("*")
+        .order("created_at", { ascending: false }).limit(limit);
+      if (error) throw mapError(error);
+      return (data || []).map((n) => ({
+        id: n.id, classId: n.class_id, recipientId: n.recipient_id, senderId: n.sender_id,
+        title: n.title, body: n.body || "", kind: n.kind,
+        createdAt: n.created_at ? new Date(n.created_at).getTime() : null, readAt: n.read_at
+      }));
+    },
+
+    async createNotification({ classId, recipientId, title, body, kind }) {
+      const { data: session } = await client.auth.getSession();
+      const uid = session?.session?.user?.id;
+      if (!uid) throw fail("لازم تسجّل دخول الأول");
+      const { data, error } = await client.from("notifications").insert({
+        class_id: classId || null, recipient_id: recipientId || null,
+        sender_id: uid, title, body: body || null, kind: kind || "general"
+      }).select("id").single();
+      if (error) throw mapError(error);
+      return { id: data.id };
+    },
+
+    /* ------------------------------ الدردشة ------------------------------ */
+    async listClassMessages(classId, limit = 100) {
+      const { data, error } = await client.from("messages").select("*")
+        .eq("class_id", classId).is("recipient_id", null)
+        .order("created_at", { ascending: true }).limit(limit);
+      if (error) throw mapError(error);
+      return (data || []).map((m) => ({
+        id: m.id, classId: m.class_id, senderId: m.sender_id, recipientId: m.recipient_id,
+        body: m.body, createdAt: m.created_at ? new Date(m.created_at).getTime() : null
+      }));
+    },
+
+    async sendClassMessage(classId, body) {
+      const { data: session } = await client.auth.getSession();
+      const uid = session?.session?.user?.id;
+      if (!uid) throw fail("لازم تسجّل دخول الأول");
+      const { data, error } = await client.from("messages")
+        .insert({ class_id: classId, sender_id: uid, body }).select("id").single();
+      if (error) throw mapError(error);
+      return { id: data.id };
+    },
+
+    async listDirectMessages(studentId, limit = 100) {
+      const { data, error } = await client.from("messages").select("*")
+        .eq("recipient_id", studentId).order("created_at", { ascending: true }).limit(limit);
+      if (error) throw mapError(error);
+      return (data || []).map((m) => ({
+        id: m.id, senderId: m.sender_id, recipientId: m.recipient_id, body: m.body,
+        createdAt: m.created_at ? new Date(m.created_at).getTime() : null
+      }));
+    },
+
+    async sendDirectMessage(studentId, body) {
+      const { data: session } = await client.auth.getSession();
+      const uid = session?.session?.user?.id;
+      if (!uid) throw fail("لازم تسجّل دخول الأول");
+      const { data, error } = await client.from("messages")
+        .insert({ sender_id: uid, recipient_id: studentId, body }).select("id").single();
+      if (error) throw mapError(error);
+      return { id: data.id };
     },
 
     /* ------------------------------ الدعم الفني ------------------------------ */

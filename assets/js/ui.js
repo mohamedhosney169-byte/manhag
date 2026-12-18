@@ -187,6 +187,7 @@ function navItems(role) {
     { key: "home", href: "home.html", label: "الرئيسية", icon: "home" },
     { key: "manager", href: "manager.html", label: "لوحة المدير", icon: "shield", roles: ["manager"] },
     { key: "subscriptions", href: "subscriptions.html", label: "الاشتراكات", icon: "chart", roles: ["manager"] },
+    { key: "teacher", href: "teacher.html", label: "لوحة المعلم", icon: "book", roles: ["teacher", "manager"] },
     { key: "profile", href: "profile.html", label: "ملفي الشخصي", icon: "user" },
     { key: "settings", href: "settings.html", label: "الإعدادات", icon: "settings" },
     { key: "support", href: "support.html", label: "الدعم الفني", icon: "help" },
