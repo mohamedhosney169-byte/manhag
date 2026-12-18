@@ -53,6 +53,21 @@ function mapError(error) {
     [/invalid_filter/i, "فلتر غير معروف"],
     [/not_allowed/i, "مالكش صلاحية تشوف ملف الطالب ده"],
     [/student_not_found/i, "الطالب مش موجود"],
+    [/amount_exceeds_due/i, "المبلغ أكبر من المتاح عندك"],
+    [/invalid_amount/i, "المبلغ غير صحيح"],
+    [/wallet_required/i, "اكتب رقم المحفظة اللي عايز تستلم عليها"],
+    [/not_a_teacher/i, "الخطوة دي للمعلمين بس"],
+    [/withdrawal_not_found/i, "طلب السحب مش موجود"],
+    [/already_decided/i, "الطلب ده اتقرر خلاص"],
+    [/course_not_found/i, "الكورس مش موجود"],
+    [/title_required/i, "اكتب العنوان"],
+    [/proof_required/i, "ارفع صورة التحويل"],
+    [/already_enrolled/i, "انت مشترك في الكورس ده بالفعل"],
+    [/lesson_not_found/i, "الدرس مش موجود"],
+    [/subscription_not_found/i, "الاشتراك مش موجود"],
+    [/not_a_session/i, "ده مش اشتراك حصة"],
+    [/not_your_session/i, "الحصة دي مش بتاعتك"],
+    [/already_cancelled/i, "الحصة ملغية بالفعل"],
     [/not_authenticated/i, "لازم تسجّل دخول الأول"],
     [/JWT expired|invalid claim/i, "الجلسة انتهت، سجّل دخول تاني"],
     [/Failed to fetch|NetworkError/i, "مفيش اتصال بالإنترنت أو رابط قاعدة البيانات غلط"]
@@ -1225,12 +1240,28 @@ export function createSupabaseBackend(config) {
       return data;
     },
 
-    async decideSubscriptionRequest(id, approve = true, note) {
+    async decideSubscriptionRequest(id, approve = true, note, durationMinutes, startsAt) {
       const { data, error } = await client.rpc("decide_subscription_request", {
-        p_request: id, p_approve: !!approve, p_note: note || null
+        p_request: id,
+        p_approve: !!approve,
+        p_note: note || null,
+        p_duration_minutes: durationMinutes ? Number(durationMinutes) : null,
+        p_starts_at: startsAt || null
       });
       if (error) throw mapError(error);
       return data;
+    },
+
+    async cancelSession(id) {
+      const { data, error } = await client.rpc("cancel_session", { p_sub: id });
+      if (error) throw mapError(error);
+      return data;
+    },
+
+    async myCredits() {
+      const { data, error } = await client.rpc("my_credits");
+      if (error) throw mapError(error);
+      return data || { balance: 0, entries: [] };
     },
 
     async submitPayment({ requestId, teacherId, amount, reference, proofFile, note }) {
@@ -1355,6 +1386,119 @@ export function createSupabaseBackend(config) {
       const { data, error } = await client.rpc("student_profile", { p_student: studentId });
       if (error) throw mapError(error);
       return data || null;
+    },
+
+    /* ---------------------- المرحلة 6: السحب والكورسات ---------------------- */
+    async teacherWithdrawals() {
+      const { data, error } = await client.rpc("teacher_withdrawals");
+      if (error) throw mapError(error);
+      return data || { available: 0, requests: [] };
+    },
+
+    async requestWithdrawal(amount, wallet) {
+      const { data, error } = await client.rpc("request_withdrawal", {
+        p_amount: Number(amount), p_wallet: String(wallet || "")
+      });
+      if (error) throw mapError(error);
+      return data;
+    },
+
+    async managerWithdrawalsBoard() {
+      const { data, error } = await client.rpc("manager_withdrawals_board");
+      if (error) throw mapError(error);
+      return data || { pending: [], history: [] };
+    },
+
+    async decideWithdrawal(id, approve = true, reference) {
+      const { data, error } = await client.rpc("decide_withdrawal", {
+        p_id: id, p_approve: !!approve, p_reference: reference || null
+      });
+      if (error) throw mapError(error);
+      return data;
+    },
+
+    async teacherCourses() {
+      const { data, error } = await client.rpc("teacher_courses");
+      if (error) throw mapError(error);
+      return Array.isArray(data) ? data : [];
+    },
+
+    async saveCourse(course) {
+      const { data, error } = await client.rpc("save_course", {
+        p_id: course.id || null,
+        p_title: course.title || null,
+        p_description: course.description || null,
+        p_price: Number(course.price || 0),
+        p_published: !!course.published,
+        p_cover_path: course.coverPath || null
+      });
+      if (error) throw mapError(error);
+      return data;
+    },
+
+    async deleteCourse(id) {
+      const { data, error } = await client.rpc("delete_course", { p_id: id });
+      if (error) throw mapError(error);
+      return data;
+    },
+
+    async saveCourseLesson(lesson) {
+      const { data, error } = await client.rpc("save_course_lesson", {
+        p_id: lesson.id || null,
+        p_course: lesson.courseId || null,
+        p_title: lesson.title || null,
+        p_content: lesson.content || null,
+        p_order: Number(lesson.order || 0)
+      });
+      if (error) throw mapError(error);
+      return data;
+    },
+
+    async deleteCourseLesson(id) {
+      const { data, error } = await client.rpc("delete_course_lesson", { p_id: id });
+      if (error) throw mapError(error);
+      return data;
+    },
+
+    async storeCourses() {
+      const { data, error } = await client.rpc("store_courses");
+      if (error) throw mapError(error);
+      return Array.isArray(data) ? data : [];
+    },
+
+    async courseDetails(id) {
+      const { data, error } = await client.rpc("course_details", { p_course: id });
+      if (error) throw mapError(error);
+      return data || null;
+    },
+
+    async buyCourse(id, payload = {}) {
+      let proofPath = payload.proofPath || null;
+      if (payload.proofFile) {
+        const { data: session } = await client.auth.getSession();
+        const uid = session?.session?.user?.id;
+        if (!uid) throw fail("لازم تسجّل دخول الأول");
+        const safe = String(payload.proofFile.name || "proof").replace(/[^\w.\-\u0600-\u06FF]+/g, "_").slice(-80);
+        const path = `${uid}/course-${id}/${Date.now()}-${safe}`;
+        const { error: upErr } = await client.storage.from("payments")
+          .upload(path, payload.proofFile, { upsert: false, contentType: payload.proofFile.type || "application/octet-stream" });
+        if (upErr) throw mapError(upErr);
+        proofPath = path;
+      }
+      const { data, error } = await client.rpc("buy_course", {
+        p_course: id,
+        p_reference: payload.reference || null,
+        p_proof_path: proofPath,
+        p_note: payload.note || null
+      });
+      if (error) throw mapError(error);
+      return data;
+    },
+
+    async managerCoursesBoard() {
+      const { data, error } = await client.rpc("manager_courses_board");
+      if (error) throw mapError(error);
+      return data || { courses: [], pending: [] };
     },
 
     async walletSummary() {
