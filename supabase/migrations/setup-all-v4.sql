@@ -1,7 +1,7 @@
 -- ملف واحد بيشغّل كل المراحل مع بعض: المرحلة 2 (أدوات المعلم)، المرحلة 3 (الطالب وولي الأمر والأرباح والجلسات)،
 -- المرحلة 4 (ملف المعلم العام، اشتراكات الطلاب، الدفع اليدوي، والشات المقيّد)،
 -- والمرحلة 5 (عمولة المنصة على اشتراكات الطلاب: نسبة + مستحقات كل معلم + صرف + صفحة الرصيد وسجل الحركات
---  + ملف الطالب الشخصي للمعلم والمدير وولي الأمر).
+--  + ملف الطالب الشخصي للمعلم والمدير وولي الأمر + الاشتراك المجاني بمدة محددة + الحصص كمسار مستقل).
 -- الترتيب مهم: شغّله من أوله لآخره مرة واحدة في SQL Editor. آمن لو اتشغّل أكتر من مرة.
 
 -- ============================================================================
@@ -2060,7 +2060,9 @@ set check_function_bodies = on;
 --  + دوال: set_platform_commission_pct, confirm_payment (نسخة المدير),
 --    manager_commission_board, record_teacher_payout, teacher_commission_summary,
 --    wallet_summary (ملخص الرصيد لكل دور), wallet_ledger (سجل الحركات),
---    student_profile (ملف الطالب الشخصي بصلاحيات محددة)
+--    student_profile (ملف الطالب الشخصي بصلاحيات محددة),
+--    decide_subscription_request (نسخة بمدة محددة للاشتراك المجاني),
+--    request_subscription (منع التكرار لنفس النوع بس)
 -- ---------------------------------------------------------------------------
 set check_function_bodies = off;
 
@@ -2979,6 +2981,161 @@ end;
 $$;
 
 grant execute on function public.student_profile(uuid) to authenticated;
+
+-- 13) الاشتراك المجاني: مدة محددة زي المدفوع (مش مفتوح للأبد) -----------------
+create or replace function public.decide_subscription_request(p_request uuid, p_approve boolean default true, p_note text default null)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_req   public.subscription_requests;
+  v_label text;
+  v_days  integer;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select * into v_req from public.subscription_requests where id = p_request;
+  if v_req.id is null then
+    raise exception 'request_not_found';
+  end if;
+
+  if not (v_req.teacher_id = auth.uid() or public.is_manager()) then
+    raise exception 'not_your_request';
+  end if;
+
+  v_label := case when v_req.kind = 'content' then 'المحتوى' else 'الحصة' end;
+  v_days  := coalesce(nullif(v_req.days, 0), 30);
+
+  if coalesce(p_approve, true) then
+    if coalesce(v_req.price, 0) <= 0 then
+      -- مجاني: الاشتراك بيفتح على طول بعد الموافقة، وبنفس مدة الطلب
+      insert into public.teacher_subscriptions (teacher_id, student_id, kind, status, price, starts_on, ends_on, renewals)
+      values (v_req.teacher_id, v_req.student_id, v_req.kind, 'active', 0, current_date, current_date + v_days, 0)
+      on conflict (teacher_id, student_id, kind) do update
+         set status     = 'active',
+             price      = 0,
+             starts_on  = least(public.teacher_subscriptions.starts_on, current_date),
+             ends_on    = greatest(coalesce(public.teacher_subscriptions.ends_on, current_date), current_date) + v_days,
+             renewals   = public.teacher_subscriptions.renewals + 1,
+             updated_at = now();
+
+      update public.subscription_requests
+         set status = 'active', decided_at = now(), decided_by = auth.uid(), note = coalesce(p_note, note)
+       where id = p_request;
+
+      insert into public.notifications (recipient_id, sender_id, title, body, kind)
+      values (v_req.student_id, auth.uid(), 'تم قبول اشتراكك',
+              'اشتراك ' || v_label || ' اتفتح لمدة ' || v_days || ' يوم — الشات مع المعلم بقى متاح.', 'subscription');
+
+      return 'active';
+    end if;
+
+    update public.subscription_requests
+       set status = 'approved', decided_at = now(), decided_by = auth.uid(), note = coalesce(p_note, note)
+     where id = p_request;
+
+    insert into public.notifications (recipient_id, sender_id, title, body, kind)
+    values (v_req.student_id, auth.uid(), 'تم قبول طلب الاشتراك',
+            'حوّل ' || v_req.price || ' جنيه فودافون كاش وابعت صورة التحويل عشان يتفعّل اشتراك ' || v_label || '.', 'subscription');
+
+    return 'approved';
+  end if;
+
+  update public.subscription_requests
+     set status = 'rejected', decided_at = now(), decided_by = auth.uid(), note = coalesce(p_note, note)
+   where id = p_request;
+
+  insert into public.notifications (recipient_id, sender_id, title, body, kind)
+  values (v_req.student_id, auth.uid(), 'طلب الاشتراك اترفض',
+          'طلب اشتراك ' || v_label || ' اترفض.', 'subscription');
+
+  return 'rejected';
+end;
+$$;
+
+grant execute on function public.decide_subscription_request(uuid, boolean, text) to authenticated;
+
+-- 14) طلب الاشتراك: منع التكرار للنوع نفسه بس (المحتوى والحصة مستقلين) --------
+create or replace function public.request_subscription(p_teacher uuid, p_kind text default 'content', p_note text default null)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid   uuid := auth.uid();
+  v_role  public.user_role;
+  v_name  text;
+  v_tp    public.teacher_profiles;
+  v_price numeric := 0;
+  v_days  integer := 30;
+  v_kind  text := coalesce(nullif(p_kind, ''), 'content');
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select role, coalesce(nullif(full_name, ''), username) into v_role, v_name
+    from public.profiles where id = v_uid;
+
+  if v_role is distinct from 'student' then
+    raise exception 'not_a_student';
+  end if;
+
+  if v_kind not in ('content', 'session') then
+    raise exception 'invalid_kind';
+  end if;
+
+  if not exists (
+    select 1 from public.profiles p where p.id = p_teacher and p.role = 'teacher' and p.status = 'active'
+  ) then
+    raise exception 'teacher_not_found';
+  end if;
+
+  select * into v_tp from public.teacher_profiles where teacher_id = p_teacher;
+  if v_kind = 'content' then
+    v_price := coalesce(v_tp.content_price, 0);
+    v_days  := coalesce(v_tp.content_days, 30);
+  else
+    v_price := coalesce(v_tp.session_price, 0);
+    v_days  := 1;
+  end if;
+
+  -- الاشتراك الساري بيمنع طلب نفس النوع بس (المحتوى والحصة حاجتين مستقلتين)
+  if exists (
+    select 1 from public.teacher_subscriptions s
+    where s.teacher_id = p_teacher and s.student_id = v_uid
+      and s.kind = v_kind
+      and s.status = 'active' and (s.ends_on is null or s.ends_on >= current_date)
+  ) then
+    raise exception 'already_subscribed';
+  end if;
+
+  insert into public.subscription_requests (teacher_id, student_id, kind, price, days, status, note)
+  values (p_teacher, v_uid, v_kind, v_price, v_days, 'pending', nullif(btrim(coalesce(p_note, '')), ''))
+  on conflict (teacher_id, student_id, kind) do update
+     set price      = excluded.price,
+         days       = excluded.days,
+         status     = 'pending',
+         note       = excluded.note,
+         created_at = now(),
+         decided_at = null,
+         decided_by = null;
+
+  insert into public.notifications (recipient_id, sender_id, title, body, kind)
+  values (p_teacher, v_uid, 'طلب اشتراك جديد',
+          coalesce(v_name, 'طالب') || ' طلب اشتراك ' ||
+          case when v_kind = 'content' then 'المحتوى' else 'الحصة' end, 'subscription');
+
+  return 'pending';
+end;
+$$;
+
+grant execute on function public.request_subscription(uuid, text, text) to authenticated;
 
 -- إرجاع الإعداد الافتراضي بعد ما خلصنا
 set check_function_bodies = on;
