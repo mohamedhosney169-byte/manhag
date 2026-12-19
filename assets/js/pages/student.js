@@ -5,6 +5,7 @@ import { requireSession } from "../guard.js";
 import * as ui from "../ui.js";
 import { teacherCardsHTML, loadTeacherDirectory, requestJoin } from "../teachers-section.js";
 import { mountWhiteboard } from "../whiteboard.js";
+import { mountStudio } from "../slides.js";
 
 ui.initTheme();
 ui.applyAppName();
@@ -25,6 +26,16 @@ if (session) {
 
   const cur = () => classes.find((c) => c.id === currentId) || null;
 
+  let decks = null;
+
+  async function loadDecks() {
+    const host = ui.qs("#decksHost");
+    if (!host) return;
+    if (!currentId) { host.innerHTML = '<p class="small muted">اختار فصل الأول.</p>'; return; }
+    if (!decks) decks = mountStudio(host, { api, classId: currentId, canEdit: false });
+    else await decks.refresh();
+  }
+
   let whiteboard = null;
 
   async function loadBoard() {
@@ -39,11 +50,12 @@ if (session) {
 
   function showTab(name) {
     ui.qsa(".tab[data-tab]").forEach((t) => t.classList.toggle("is-active", t.dataset.tab === name));
-    ["classes", "teachers", "subs", "lessons", "assignments", "exams", "board", "notifications"].forEach((k) => {
+    ["classes", "teachers", "subs", "lessons", "assignments", "exams", "board", "decks", "notifications"].forEach((k) => {
       ui.qs(`#tab-${k}`).hidden = k !== name;
     });
     ui.qs("#classBar").hidden = !currentId || name === "classes" || name === "teachers" || name === "subs" || name === "notifications";
     if (name === "board") loadBoard();
+    if (name === "decks") loadDecks();
   }
 
   async function loadClasses() {
