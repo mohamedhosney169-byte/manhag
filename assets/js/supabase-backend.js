@@ -1388,12 +1388,10 @@ export function createSupabaseBackend(config) {
       if (error) throw mapError(error);
       return data;
     },
-    async submitGameResult(gameId, score, total, detail) {
-      const { data, error } = await client.rpc("submit_game_result", {
+    async submitGameAnswers(gameId, answers) {
+      const { data, error } = await client.rpc("submit_game_answers", {
         p_game: gameId,
-        p_score: Number(score),
-        p_total: Number(total),
-        p_detail: detail || {}
+        p_answers: answers || []
       });
       if (error) throw mapError(error);
       return data;

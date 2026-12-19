@@ -606,7 +606,7 @@ export function createMockBackend() {
     async classGames() { return { isTeacher: false, games: [] }; },
     async saveGame() { throw fail("not-configured"); },
     async deleteGame() { throw fail("not-configured"); },
-    async submitGameResult() { throw fail("not-configured"); },
+    async submitGameAnswers() { throw fail("not-configured"); },
     async gameResults() { return { plays: 0, students: 0, average: null, rows: [] }; },
     async classDecks() { return { isTeacher: false, decks: [] }; },
     async saveSlideDeck() { throw fail("not-configured"); },

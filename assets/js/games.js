@@ -22,7 +22,7 @@ function shuffle(arr) {
 }
 
 /* ------------------------------ اللعب ------------------------------ */
-export function playGame(game, onDone) {
+export function playGame(game, onDone, opts = {}) {
   const wrap = document.createElement("div");
   wrap.className = "presenter";
   wrap.innerHTML = `
@@ -43,17 +43,26 @@ export function playGame(game, onDone) {
   wrap.querySelector("[data-g-close]").addEventListener("click", close);
 
   const data = game.data || {};
+  const answers = [];
   let score = 0;
   let total = 0;
 
   const finish = async () => {
+    let shown = { score, total };
+    if (onDone) {
+      try {
+        const res = await onDone(answers);
+        if (res && typeof res.score !== "undefined") shown = { score: res.score, total: res.total };
+      } catch (e) {
+        shown = { score, total };
+      }
+    }
     body.innerHTML = `
-      <div class="card__head"><div><h3>خلصت اللعبة</h3><p class="muted small">نتيجتك ${score} من ${total}</p></div></div>
+      <div class="card__head"><div><h3>خلصت اللعبة</h3><p class="muted small">نتيجتك ${shown.score} من ${shown.total}</p></div></div>
       <div style="padding:0 1rem 1rem">
         <button class="btn btn--primary" type="button" data-g-again>العب تاني</button>
       </div>`;
-    body.querySelector("[data-g-again]").addEventListener("click", () => { close(); playGame(game, onDone); });
-    if (onDone) onDone(score, total);
+    body.querySelector("[data-g-again]").addEventListener("click", () => { close(); playGame(game, onDone, opts); });
   };
 
   if (game.kind === "mcq") {
@@ -70,6 +79,7 @@ export function playGame(game, onDone) {
         </div>`;
       body.querySelectorAll("[data-opt]").forEach((b) => b.addEventListener("click", () => {
         const k = Number(b.dataset.opt);
+        answers[i] = k;
         const ok = k === Number(it.answer);
         b.classList.remove("btn--ghost");
         b.classList.add(ok ? "btn--ok" : "btn--danger");
@@ -104,6 +114,7 @@ export function playGame(game, onDone) {
       body.querySelectorAll("[data-right]").forEach((b) => b.addEventListener("click", () => {
         if (picked === null) return;
         const k = Number(b.dataset.right);
+        answers[picked] = k;
         if (k === picked) {
           score += 1;
           scoreEl.textContent = `${score}`;
@@ -139,6 +150,7 @@ export function playGame(game, onDone) {
   body.querySelectorAll("[data-step]").forEach((b) => b.addEventListener("click", () => {
     const idx = Number(b.dataset.step);
     pickedOrder.push(idx);
+    answers.push(idx);
     b.disabled = true;
     b.classList.add("btn--primary");
     const chip = document.createElement("div");
@@ -322,8 +334,10 @@ export function mountGames(host, opts) {
     if (play) {
       const g = games.find((x) => x.id === play.dataset.gamePlay);
       if (!g) return;
-      playGame(g, async (score, total) => {
-        try { await api.submitGameResult(g.id, score, total, {}); await refresh(); } catch (err) { /* مش مشكلة */ }
+      playGame(g, async (answers) => {
+        const res = await api.submitGameAnswers(g.id, answers);
+        await refresh();
+        return res;
       });
       return;
     }
@@ -349,7 +363,7 @@ export function mountGames(host, opts) {
     const preview = q("[data-game-preview]");
     if (preview && editing) {
       const text = editorBox.querySelector("[data-game-text]").value;
-      playGame({ title: editing.title, kind: editing.kind, data: fromText(editing.kind, text) });
+      playGame({ title: editing.title, kind: editing.kind, data: fromText(editing.kind, text) }, null, { preview: true });
       return;
     }
     const save = q("[data-game-save]");
