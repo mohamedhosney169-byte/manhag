@@ -956,8 +956,8 @@ if (session) {
         ? `<div class="table-wrap"><table class="table">
             <thead><tr><th>الطالب</th><th>حاضر</th><th>متأخر</th><th>غائب</th><th>النسبة</th></tr></thead>
             <tbody>${report.map((r) => `<tr>
-              <td>${ui.esc(r.name)}</td><td>${r.present}</td><td>${r.late}</td><td>${r.absent}</td>
-              <td>${r.percent === null ? "—" : `${r.percent}%`}</td></tr>`).join("")}</tbody>
+              <td data-label="الطالب">${ui.esc(r.name)}</td><td data-label="حاضر">${r.present}</td><td data-label="متأخر">${r.late}</td><td data-label="غائب">${r.absent}</td>
+              <td data-label="النسبة">${r.percent === null ? "—" : `${r.percent}%`}</td></tr>`).join("")}</tbody>
           </table></div>`
         : '<p class="small muted">لسه مفيش تسجيل حضور.</p>';
     } catch (err) {
