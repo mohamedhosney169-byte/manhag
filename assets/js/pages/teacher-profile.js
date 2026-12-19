@@ -89,6 +89,7 @@ if (session) {
       <div class="row" style="gap:.5rem;margin-top:.7rem;flex-wrap:wrap">
         <button class="btn btn--primary btn--sm" type="button" data-subscribe="content">اطلب اشتراك المحتوى — ${ui.priceLabel(prof.contentPrice, prof.contentDays)}</button>
         <button class="btn btn--ghost btn--sm" type="button" data-subscribe="session">اطلب حصة — ${ui.priceLabel(prof.sessionPrice)}</button>
+        <button class="btn btn--ghost btn--sm" type="button" id="viewProfileBtn">شوف ملف المعلم</button>
       </div>` : "";
 
     const previews = (prof.previews || []).length ? `
@@ -149,7 +150,7 @@ if (session) {
         </div>
       </div>
 
-      <div class="grid grid--2">
+      <div class="grid grid--2" id="teacherDetails">
         <div class="card">
           <div class="card__head"><div><h3>الاشتراك والأسعار</h3>
             <p class="muted small">اشتراك المحتوى بيفتح دروس الفصول وملفاتها، واشتراك الحصة بيحجز حصة مع المعلم.</p></div></div>
@@ -233,6 +234,13 @@ if (session) {
   let payKind = null;
 
   document.addEventListener("click", async (e) => {
+    const viewBtn = e.target.closest("#viewProfileBtn");
+    if (viewBtn) {
+      const target = ui.qs("#teacherDetails");
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+
     const subBtn = e.target.closest("[data-subscribe]");
     if (subBtn) {
       ui.setBusy(subBtn, true, "بيتبعت…");
