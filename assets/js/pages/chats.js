@@ -267,6 +267,8 @@ document.addEventListener("click", async (e) => {
 
 /* ------------------------------ التشغيل ------------------------------ */
 if (isTeacher) {
+  const sub = ui.qs('.page__head .muted');
+  if (sub) sub.textContent = "محادثاتك مع معلمي المنصة — اختار معلم وابدأ على طول";
   const tab = ui.qs('.tab[data-tab="friends"]');
   if (tab) tab.innerHTML = 'المعلمين <span class="count" id="cntFriends">0</span>';
   const card = ui.qs("#friendCard");
