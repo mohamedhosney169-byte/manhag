@@ -1315,6 +1315,12 @@ export function createSupabaseBackend(config) {
       return data || [];
     },
 
+    async myClassMemberships() {
+      const { data, error } = await client.rpc("my_class_memberships");
+      if (error) throw mapError(error);
+      return data || { member: [], requests: [] };
+    },
+
     async teacherSubscriptionBoard() {
       const { data, error } = await client.rpc("teacher_subscription_board");
       if (error) throw mapError(error);
@@ -1496,6 +1502,46 @@ export function createSupabaseBackend(config) {
     async lessonVideoUrl(path) {
       if (!path) return null;
       const { data, error } = await client.storage.from("courses").createSignedUrl(path, 3600);
+      if (error) throw mapError(error);
+      return data?.signedUrl || null;
+    },
+
+    /* ------------------------------ السبورة ------------------------------ */
+    async whiteboardPages(classId) {
+      const { data, error } = await client.rpc("whiteboard_pages", { p_class: classId });
+      if (error) throw mapError(error);
+      return data || { isTeacher: false, pages: [] };
+    },
+    async saveWhiteboardPage(classId, pageNo, title, data, imagePath) {
+      const { data: res, error } = await client.rpc("save_whiteboard_page", {
+        p_class: classId,
+        p_page_no: Number(pageNo) || 1,
+        p_title: title || null,
+        p_data: data || {},
+        p_image_path: imagePath || null
+      });
+      if (error) throw mapError(error);
+      return res;
+    },
+    async deleteWhiteboardPage(pageId) {
+      const { data, error } = await client.rpc("delete_whiteboard_page", { p_id: pageId });
+      if (error) throw mapError(error);
+      return data;
+    },
+    async uploadWhiteboardImage(classId, pageNo, blob) {
+      const { data: session } = await client.auth.getSession();
+      const uid = session?.session?.user?.id;
+      if (!uid) throw fail("لازم تسجّل دخول الأول");
+      if (!blob) throw fail("مفيش صورة تتحفظ");
+      const path = `${classId}/${uid}/page-${Number(pageNo) || 1}-${Date.now()}.png`;
+      const { error } = await client.storage.from("whiteboards")
+        .upload(path, blob, { upsert: false, contentType: "image/png" });
+      if (error) throw mapError(error);
+      return path;
+    },
+    async whiteboardImageUrl(path) {
+      if (!path) return null;
+      const { data, error } = await client.storage.from("whiteboards").createSignedUrl(path, 3600);
       if (error) throw mapError(error);
       return data?.signedUrl || null;
     },
