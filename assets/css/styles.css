@@ -1027,3 +1027,6 @@ main[tabindex="-1"] { scroll-margin-block-start: var(--nav-clearance); }
 .collection-state .skeleton { max-inline-size: 24rem; margin: 0 auto var(--space-3); }
 .collection-state p { margin: 0; }
 .store-course { text-align: start; cursor: pointer; flex-direction: column; }
+
+.btn--warn { background: var(--warn-soft); color: var(--warn); }
+.btn--warn:hover { background: var(--warn); color: var(--on-brand); }
