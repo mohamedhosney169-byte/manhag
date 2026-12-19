@@ -4,6 +4,7 @@ import { ROLES } from "../config.js";
 import { requireSession } from "../guard.js";
 import * as ui from "../ui.js";
 import { teacherCardsHTML, loadTeacherDirectory, requestJoin } from "../teachers-section.js";
+import { mountWhiteboard } from "../whiteboard.js";
 
 ui.initTheme();
 ui.applyAppName();
@@ -24,12 +25,25 @@ if (session) {
 
   const cur = () => classes.find((c) => c.id === currentId) || null;
 
+  let whiteboard = null;
+
+  async function loadBoard() {
+    const host = ui.qs("#boardHost");
+    if (!host) return;
+    if (!currentId) { host.innerHTML = '<p class="small muted">اختار فصل الأول.</p>'; return; }
+    if (!whiteboard) {
+      whiteboard = mountWhiteboard(host, { api, classId: currentId, canEdit: false, onStatus: () => {} });
+    }
+    try { await board.refresh(); } catch (e) { host.innerHTML = `<p class="small muted">${ui.esc(e.message || "تعذّر تحميل السبورة")}</p>`; }
+  }
+
   function showTab(name) {
     ui.qsa(".tab[data-tab]").forEach((t) => t.classList.toggle("is-active", t.dataset.tab === name));
-    ["classes", "teachers", "subs", "lessons", "assignments", "exams", "notifications"].forEach((k) => {
+    ["classes", "teachers", "subs", "lessons", "assignments", "exams", "board", "notifications"].forEach((k) => {
       ui.qs(`#tab-${k}`).hidden = k !== name;
     });
     ui.qs("#classBar").hidden = !currentId || name === "classes" || name === "teachers" || name === "subs" || name === "notifications";
+    if (name === "board") loadBoard();
   }
 
   async function loadClasses() {
