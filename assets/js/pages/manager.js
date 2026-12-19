@@ -529,19 +529,28 @@ if (session) {
   const addError = ui.qs("#addError");
   const addSubmit = ui.qs("#addSubmit");
 
-  ui.qs("#addBtn").addEventListener("click", () => {
+  let creatingAccount = false;
+  const addBtn = ui.qs("#addBtn");
+  const closeAdd = () => {
+    if (creatingAccount) return;
+    addModal.hidden = true;
     addForm.reset();
-    ui.qs("#aPassword").value = "123456";
+    addBtn.focus();
+  };
+  addBtn.addEventListener("click", () => {
+    addForm.reset();
     ui.qs("#aRole").value = "student";
     ui.showError(addError, "");
     addModal.hidden = false;
     ui.qs("#aFullName").focus();
   });
-  ui.qs("#addCancel").addEventListener("click", () => { addModal.hidden = true; });
-  addModal.addEventListener("click", (e) => { if (e.target === addModal) addModal.hidden = true; });
+  ui.qs("#addCancel").addEventListener("click", closeAdd);
+  addModal.addEventListener("click", (e) => { if (e.target === addModal) closeAdd(); });
+  addModal.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAdd(); });
 
   addForm.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (creatingAccount) return;
     ui.showError(addError, "");
     const payload = {
       fullName: ui.qs("#aFullName").value.trim(),
@@ -556,13 +565,17 @@ if (session) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(payload.email)) return ui.showError(addError, "البريد الإلكتروني غير صحيح");
     if (payload.password.length < 6) return ui.showError(addError, "كلمة المرور 6 حروف على الأقل");
 
+    creatingAccount = true;
     ui.setBusy(addSubmit, true, "بيتم الإنشاء…");
     try {
       await api.createPerson(payload);
-      addModal.hidden = true;
+      creatingAccount = false;
+      closeAdd();
       ui.toast("تمت إضافة الحساب", "ok");
     } catch (err) {
       ui.showError(addError, err.message || "تعذّرت الإضافة");
+    } finally {
+      creatingAccount = false;
       ui.setBusy(addSubmit, false);
     }
   });
