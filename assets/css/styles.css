@@ -820,3 +820,14 @@ details.faq p { margin: .6rem 0 0; font-size: .86rem; color: var(--muted); }
 .presenter__bar { display: flex; align-items: center; justify-content: space-between; gap: .6rem; color: #fff; }
 .presenter__stage { flex: 1; display: flex; }
 .presenter__stage .slide { flex: 1; max-width: 1000px; margin: 0 auto; }
+
+/* ==========================================================================
+   المرحلة 14: المعمل
+   ========================================================================== */
+.lab__controls { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; margin-bottom: .6rem; }
+.lab__controls .field { min-width: 190px; }
+.lab__controls input[type="range"] { width: 100%; accent-color: var(--brand-500, #2563eb); }
+.lab__readout { display: flex; gap: 1.2rem; flex-wrap: wrap; font-size: .85rem; color: var(--muted, #64748b); margin-bottom: .6rem; }
+.lab__readout strong { color: var(--ink, #0f172a); }
+.lab__stage { border: 1px solid var(--line, #e2e8f0); border-radius: 14px; overflow: hidden; background: #f8fafc; }
+.lab__stage canvas { display: block; width: 100%; height: auto; touch-action: none; cursor: grab; }
