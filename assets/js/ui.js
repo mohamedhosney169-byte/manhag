@@ -484,6 +484,9 @@ export function renderShell({ active = "", profile, title = "", subtitle = "" })
   sidebar?.addEventListener("click", (e) => { if (e.target.closest("a")) closeMenu(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !overlay.hidden) closeMenu(true); });
   wireShellAccess();
+  if (role && !document.querySelector(".bottomnav")) {
+    import("./bottomnav.js").then(({ mountBottomNav }) => mountBottomNav(role)).catch((err) => console.warn(err));
+  }
 
   qs("#themeBtn")?.addEventListener("click", toggleTheme);
   applyTheme(currentTheme());
