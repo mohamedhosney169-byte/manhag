@@ -3,6 +3,7 @@ import { api } from "../backend.js";
 import { ROLES } from "../config.js";
 import { requireSession } from "../guard.js";
 import * as ui from "../ui.js";
+import { mountBottomNav } from "../bottomnav.js";
 
 ui.initTheme();
 ui.applyAppName();
@@ -12,6 +13,7 @@ const session = await requireSession({ roles: ["manager"], allowPending: false }
 if (session) {
   const me = session.profile;
   ui.renderShell({ active: "manager", profile: me, title: "لوحة المدير", subtitle: "إدارة المستخدمين والأدوار" });
+  mountBottomNav("manager");
 
   let users = [];
   let requests = [];

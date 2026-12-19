@@ -3,6 +3,7 @@ import { api } from "../backend.js";
 import { ROLES } from "../config.js";
 import { requireSession } from "../guard.js";
 import * as ui from "../ui.js";
+import { mountBottomNav } from "../bottomnav.js";
 import { teacherCardsHTML, loadTeacherDirectory, requestJoin } from "../teachers-section.js";
 import { mountWhiteboard } from "../whiteboard.js";
 import { mountStudio } from "../slides.js";
@@ -18,6 +19,7 @@ if (session) {
   const me = session.profile;
   ui.renderShell({ active: "student", profile: me, title: "لوحة الطالب", subtitle: "دروسك وواجباتك" });
   ui.hydrateIcons();
+  mountBottomNav("student");
 
   const CLASS_KEY = "manhag_student_class";
   let classes = [];
