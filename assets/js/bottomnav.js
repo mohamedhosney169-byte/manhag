@@ -39,7 +39,7 @@ export function mountBottomNav(role) {
   if (!cfg) return;
   if (document.querySelector(".bottomnav")) return;
 
-  const tabs = [...document.querySelectorAll("[data-tab]")].map((b) => ({
+  const tabs = [...document.querySelectorAll(".tab[data-tab]")].map((b) => ({
     id: b.dataset.tab,
     label: (b.textContent || "").trim()
   }));
@@ -62,7 +62,7 @@ export function mountBottomNav(role) {
           </button>`
         )
         .join("")}
-      <button class="bottomnav__item" type="button" data-bn-more aria-label="المزيد" aria-expanded="false">
+      <button class="bottomnav__item" type="button" data-bn-more aria-label="المزيد" aria-expanded="false" aria-controls="bottomnav-more">
         <span class="bottomnav__icon">${ui.icon("menu")}</span>
         <span class="bottomnav__label">المزيد</span>
       </button>
@@ -70,6 +70,7 @@ export function mountBottomNav(role) {
 
   const sheet = document.createElement("div");
   sheet.className = "bnsheet";
+  sheet.id = "bottomnav-more";
   sheet.hidden = true;
   sheet.innerHTML = `
     <div class="bnsheet__backdrop" data-bn-close></div>
@@ -87,7 +88,9 @@ export function mountBottomNav(role) {
   document.body.appendChild(sheet);
   document.body.classList.add("has-bottomnav");
 
+  const moreButton = nav.querySelector("[data-bn-more]");
   const setActive = (id) => {
+    moreButton.classList.toggle("is-active", !shown.has(id));
     nav.querySelectorAll("[data-bn-tab]").forEach((b) => {
       const on = b.dataset.bnTab === id;
       b.classList.toggle("is-active", on);
@@ -98,8 +101,10 @@ export function mountBottomNav(role) {
   };
 
   const closeSheet = () => {
+    if (sheet.hidden) return;
     sheet.hidden = true;
-    nav.querySelector("[data-bn-more]").setAttribute("aria-expanded", "false");
+    moreButton.setAttribute("aria-expanded", "false");
+    moreButton.focus({ preventScroll: true });
   };
 
   const go = (id) => {
@@ -114,10 +119,10 @@ export function mountBottomNav(role) {
   nav.addEventListener("click", (e) => {
     const more = e.target.closest("[data-bn-more]");
     if (more) {
-      const open = sheet.hidden;
-      sheet.hidden = !open;
-      more.setAttribute("aria-expanded", open ? "true" : "false");
-      if (open) sheet.querySelector(".bnsheet__chip, .btn")?.focus();
+      if (!sheet.hidden) return closeSheet();
+      sheet.hidden = false;
+      more.setAttribute("aria-expanded", "true");
+      sheet.querySelector(".bnsheet__chip.is-active, .bnsheet__head button")?.focus();
       return;
     }
     const b = e.target.closest("[data-bn-tab]");
@@ -131,15 +136,20 @@ export function mountBottomNav(role) {
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !sheet.hidden) closeSheet();
+    if (sheet.hidden) return;
+    if (e.key === "Escape") { e.preventDefault(); closeSheet(); }
+    if (e.key !== "Tab") return;
+    const controls = [...sheet.querySelectorAll("button:not(:disabled)")];
+    const first = controls[0], last = controls.at(-1);
+    if (!sheet.contains(document.activeElement) || (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first)?.focus();
+    }
   });
-
-  // أي تاب بيتضغط من فوق، المنيو بيتزامن معاه
-  document.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-tab]");
-    if (t) setActive(t.dataset.tab);
-  });
-
-  const first = tabs.find((t) => t.id === cfg.items[0].tab) || tabs[0];
-  setActive(first.id);
+  window.matchMedia("(max-width: 768px)").addEventListener("change", (e) => { if (!e.matches) closeSheet(); });
+  const buttons = [...document.querySelectorAll(".tab[data-tab]")];
+  const sync = () => setActive(buttons.find((b) => b.classList.contains("is-active"))?.dataset.tab || tabs[0].id);
+  const observer = new MutationObserver(sync);
+  buttons.forEach((b) => observer.observe(b, { attributes: true, attributeFilter: ["class"] }));
+  sync();
 }
