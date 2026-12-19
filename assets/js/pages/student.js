@@ -321,7 +321,14 @@ if (session) {
   }
 
   async function loadNotifications() {
-    notifications = await api.listNotifications(30);
+    const box = ui.qs("#notificationsList");
+    ui.listState(box, { kind: "loading", title: "جاري تحميل الإشعارات…" });
+    try { notifications = await api.listStudentNotifications(30); }
+    catch (err) {
+      ui.listState(box, { kind: "error", iconName: "bell", title: "تعذّر تحميل الإشعارات", detail: err.message || "", retry: loadNotifications });
+      return;
+    }
+    ui.listReady(box);
     renderNotifications();
   }
 
@@ -563,11 +570,11 @@ if (session) {
     box.innerHTML = notifications.map((n) => `
       <div style="border-bottom:1px solid var(--line);padding:.6rem 0">
         <div class="row row--between">
-          <strong class="small">${ui.esc(n.title)} ${n.readAt ? "" : '<span class="badge badge--pending">جديد</span>'}</strong>
+          <strong class="small">${ui.esc(n.title)} ${n.readAt || !n.markable ? "" : '<span class="badge badge--pending">جديد</span>'}</strong>
           <span class="tiny muted">${ui.fmtDateTime(n.createdAt)}</span>
         </div>
         ${n.body ? `<div class="small muted">${ui.esc(n.body)}</div>` : ""}
-        ${n.readAt ? "" : `<button class="btn btn--ghost btn--sm" type="button" data-read="${n.id}" style="margin-top:.3rem">تعليم كمقروء</button>`}
+        ${n.readAt || !n.markable ? "" : `<button class="btn btn--ghost btn--sm" type="button" data-read="${n.id}" style="margin-top:.3rem">تعليم كمقروء</button>`}
       </div>`).join("");
   }
 
