@@ -1534,6 +1534,12 @@ export function createSupabaseBackend(config) {
       if (error) throw mapError(error);
       return data || { friends: [], incoming: [], outgoing: [] };
     },
+    /* v14: قايمة معلمين المنصة — للمعلم بس */
+    async listPlatformTeachers(query) {
+      const { data, error } = await client.rpc("list_platform_teachers", { p_query: query || null });
+      if (error) throw mapError(error);
+      return Array.isArray(data) ? data : [];
+    },
     async addFriend(query) {
       const { data, error } = await client.rpc("add_friend", { p_query: query });
       if (error) throw mapError(error);
