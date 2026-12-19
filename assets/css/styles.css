@@ -1038,3 +1038,9 @@ a.bottomnav__item:hover, a.bnsheet__chip:hover { text-decoration: none; color: v
 @media (max-width: 768px) {
   .parent-dashboard .topbar { padding-block-start: calc(var(--space-3) + env(safe-area-inset-top, 0px)); }
 }
+
+@media (max-width: 1024px) {
+  body.nav-open { overflow: hidden; }
+  body.nav-open .sidebar { transform: none !important; visibility: visible !important; }
+  body.nav-open .sidebar__close { align-self: flex-start; }
+}
