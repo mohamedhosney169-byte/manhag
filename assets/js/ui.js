@@ -64,8 +64,8 @@ export function hydrateIcons(root = document) {
 }
 
 /* ------------------------------ التواريخ ------------------------------ */
-const dateFmt = new Intl.DateTimeFormat("ar-EG", { day: "numeric", month: "long", year: "numeric" });
-const timeFmt = new Intl.DateTimeFormat("ar-EG", { hour: "numeric", minute: "2-digit" });
+const dateFmt = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { day: "numeric", month: "long", year: "numeric" });
+const timeFmt = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { hour: "numeric", minute: "2-digit" });
 
 export function fmtDate(ts) {
   if (!ts) return "—";

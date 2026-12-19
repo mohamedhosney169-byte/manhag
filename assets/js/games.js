@@ -47,22 +47,30 @@ export function playGame(game, onDone, opts = {}) {
   let score = 0;
   let total = 0;
 
+  let finishing = false;
   const finish = async () => {
-    let shown = { score, total };
+    if (finishing || !wrap.isConnected) return;
+    finishing = true;
+    let message = `نتيجة المعاينة ${score} من ${total}`;
+    let failed = false;
     if (onDone) {
+      body.innerHTML = '<p class="empty" role="status">جاري حفظ النتيجة…</p>';
       try {
         const res = await onDone(answers);
-        if (res && typeof res.score !== "undefined") shown = { score: res.score, total: res.total };
-      } catch (e) {
-        shown = { score, total };
+        if (res?.score == null || res?.total == null || !Number.isFinite(Number(res.score)) || !Number.isFinite(Number(res.total))) throw new Error("invalid response");
+        message = `نتيجتك ${Number(res.score)} من ${Number(res.total)}`;
+      } catch {
+        failed = true;
+        message = "تعذّر تأكيد حفظ النتيجة. ارجع لقائمة الألعاب وتأكد إن اللعبة لسه متاحة.";
       }
     }
+    if (!wrap.isConnected) return;
     body.innerHTML = `
-      <div class="card__head"><div><h3>خلصت اللعبة</h3><p class="muted small">نتيجتك ${shown.score} من ${shown.total}</p></div></div>
+      <div class="card__head"><div><h3>خلصت اللعبة</h3><p class="muted small" role="status">${esc(message)}</p></div></div>
       <div style="padding:0 1rem 1rem">
-        <button class="btn btn--primary" type="button" data-g-again>العب تاني</button>
+        <button class="btn btn--primary" type="button" data-g-again>${failed ? "رجوع لقائمة الألعاب" : "العب تاني"}</button>
       </div>`;
-    body.querySelector("[data-g-again]").addEventListener("click", () => { close(); playGame(game, onDone, opts); });
+    body.querySelector("[data-g-again]").addEventListener("click", () => { close(); if (!failed) playGame(game, onDone, opts); });
   };
 
   if (game.kind === "mcq") {
@@ -336,7 +344,7 @@ export function mountGames(host, opts) {
       if (!g) return;
       playGame(g, async (answers) => {
         const res = await api.submitGameAnswers(g.id, answers);
-        await refresh();
+        void refresh();
         return res;
       });
       return;
