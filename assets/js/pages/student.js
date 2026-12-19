@@ -25,7 +25,7 @@ if (session) {
   const cur = () => classes.find((c) => c.id === currentId) || null;
 
   function showTab(name) {
-    ui.qsa(".tab").forEach((t) => t.classList.toggle("is-active", t.dataset.tab === name));
+    ui.qsa(".tab[data-tab]").forEach((t) => t.classList.toggle("is-active", t.dataset.tab === name));
     ["classes", "teachers", "subs", "lessons", "assignments", "exams", "notifications"].forEach((k) => {
       ui.qs(`#tab-${k}`).hidden = k !== name;
     });
@@ -96,11 +96,19 @@ if (session) {
   }
 
   /* ----- اشتراكاتي ----- */
+  let subTab = "content";
+  let memberships = { member: [], requests: [] };
+
   async function loadSubs() {
     const box = ui.qs("#subsList");
     box.innerHTML = '<div class="card"><div class="empty"><strong>بيتم التحميل…</strong></div></div>';
     try {
-      subs = await api.mySubscriptions();
+      const [mySubs, mem] = await Promise.all([
+        api.mySubscriptions(),
+        api.myClassMemberships ? api.myClassMemberships() : Promise.resolve({ member: [], requests: [] })
+      ]);
+      subs = mySubs || [];
+      memberships = mem || { member: [], requests: [] };
     } catch (err) {
       box.innerHTML = `<div class="card"><div class="empty">${ui.icon("chart")}<strong>تعذّر تحميل الاشتراكات</strong>${ui.esc(err.message || "")}</div></div>`;
       return;
@@ -108,34 +116,115 @@ if (session) {
     renderSubs();
   }
 
-  function renderSubs() {
-    const box = ui.qs("#subsList");
-    if (!subs.length) {
-      box.innerHTML = `<div class="card"><div class="empty">${ui.icon("chart")}<strong>مفيش اشتراكات لسه</strong>افتح تبويب «المعلمين والفصول» واختار معلم وابعت طلب اشتراك.</div></div>`;
-      return;
-    }
-    const badge = (s) => {
-      if (s.canChat) return '<span class="badge badge--active">ساري</span>';
-      if (s.status === "expired") return '<span class="badge badge--suspended">منتهي</span>';
-      return '<span class="badge">' + ui.esc(s.status || "") + '</span>';
-    };
-    box.innerHTML = subs.map((s) => `
+  function subStatus(s) {
+    if (s.canChat) return { key: "active", label: "ساري" };
+    if (s.status === "expired") return { key: "suspended", label: "منتهي" };
+    if (s.status === "cancelled") return { key: "suspended", label: "ملغي" };
+    if (s.status === "active") return { key: "suspended", label: "انتهى" };
+    return { key: "pending", label: s.status === "pending" ? "معلّق" : "غير معروف" };
+  }
+
+  function subType(s) {
+    return s.kind === "session" ? "حصة" : "اشتراك محتوى";
+  }
+
+  function subCard(s) {
+    const st = subStatus(s);
+    const from = s.startsOn ? ui.fmtDate(s.startsOn) : "—";
+    const to = s.endsOn ? ui.fmtDate(s.endsOn) : "بدون تاريخ انتهاء";
+    return `
       <div class="card" style="margin-bottom:.7rem">
-        <div class="row row--between" style="align-items:flex-start">
-          <div>
-            <strong>${ui.esc(s.teacherName)}</strong>
-            <div class="small muted" style="margin-top:.2rem">
-              ${s.kind === "session" ? "اشتراك حصة" : "اشتراك محتوى"} · ${ui.priceLabel(s.price)}
-              ${s.endsOn ? ` · بينتهي ${ui.fmtDate(s.endsOn)}` : " · بدون تاريخ انتهاء"}
+        <div class="row row--between" style="align-items:flex-start;gap:.6rem;flex-wrap:wrap">
+          <div style="min-width:0">
+            <strong>${ui.esc(s.teacherName || "معلم")}</strong>
+            <span class="badge badge--${st.key}">${st.label}</span>
+            <div class="small muted" style="margin-top:.25rem">
+              ${subType(s)} · ${ui.priceLabel(s.price)} · من ${from} إلى ${to}
             </div>
             ${s.pendingPayments ? '<div class="tiny muted">فيه دفعة مستنية تأكيد المعلم</div>' : ""}
           </div>
           <div class="row" style="gap:.4rem;flex-wrap:wrap;justify-content:flex-end">
-            ${badge(s)}
-            <button class="btn btn--ghost btn--sm" type="button" data-open-teacher="${s.teacherId}">فتح صفحة المعلم</button>
+            <button class="btn btn--ghost btn--sm" type="button" data-open-teacher="${ui.esc(s.teacherId)}">شوف ملف المعلم</button>
           </div>
         </div>
-      </div>`).join("");
+      </div>`;
+  }
+
+  function classCard(c, isRequest) {
+    const st = isRequest
+      ? (c.status === "rejected" ? { key: "suspended", label: "الطلب اترفض" } : { key: "pending", label: "الطلب بانتظار الموافقة" })
+      : { key: "active", label: "عضو في الفصل" };
+    const when = isRequest
+      ? `الطلب اتبعت ${ui.fmtDateTime(c.requestedAt)}`
+      : `انضميت ${ui.fmtDateTime(c.joinedAt)}`;
+    return `
+      <div class="card" style="margin-bottom:.7rem">
+        <div class="row row--between" style="align-items:flex-start;gap:.6rem;flex-wrap:wrap">
+          <div style="min-width:0">
+            <strong>${ui.esc(c.className)}</strong>
+            <span class="badge badge--${st.key}">${st.label}</span>
+            <div class="small muted" style="margin-top:.25rem">
+              المعلم: ${ui.esc(c.teacherName || "—")}${c.gradeLevel ? ` · ${ui.esc(c.gradeLevel)}` : ""}
+            </div>
+            <div class="tiny muted">${when}</div>
+          </div>
+          <div class="row" style="gap:.4rem;flex-wrap:wrap;justify-content:flex-end">
+            <button class="btn btn--ghost btn--sm" type="button" data-open-teacher="${ui.esc(c.teacherId)}">شوف ملف المعلم</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function emptyCard(text) {
+    return `<div class="card"><div class="empty">${ui.icon("chart")}<strong>${text}</strong>لما يبقى فيه حاجة هنا هتلاقيها.</div></div>`;
+  }
+
+  function renderSubs() {
+    const box = ui.qs("#subsList");
+    if (!box) return;
+    const content = subs.filter((s) => s.kind !== "session");
+    const sessions = subs.filter((s) => s.kind === "session");
+    const active = subs.filter((s) => s.canChat);
+    const ended = subs.filter((s) => !s.canChat);
+    const members = memberships.member || [];
+    const requests = memberships.requests || [];
+
+    const setCnt = (id, n) => { const el = ui.qs(`#${id}`); if (el) el.textContent = n; };
+    setCnt("cntContent", content.length);
+    setCnt("cntClasses", members.length + requests.length);
+    setCnt("cntSessions", sessions.length);
+    setCnt("cntActive", active.length);
+    setCnt("cntEnded", ended.length);
+    ui.qsa("[data-subtab]").forEach((b) => b.classList.toggle("is-active", b.dataset.subtab === subTab));
+
+    if (subTab === "content") {
+      box.innerHTML = content.length
+        ? content.map(subCard).join("")
+        : `<div class="card"><div class="empty">${ui.icon("chart")}<strong>مفيش اشتراك محتوى</strong>افتح «المعلمين والفصول»، شوف ملف المعلم وأسعاره، وابعت طلب اشتراك.</div></div>`;
+      return;
+    }
+    if (subTab === "classes") {
+      const all = [...members.map((c) => classCard(c, false)), ...requests.map((c) => classCard(c, true))];
+      box.innerHTML = all.length
+        ? all.join("")
+        : `<div class="card"><div class="empty">${ui.icon("users")}<strong>مش في أي فصل</strong>افتح «المعلمين والفصول» وابعت طلب انضمام لفصل.</div></div>`;
+      return;
+    }
+    if (subTab === "sessions") {
+      box.innerHTML = sessions.length
+        ? sessions.map(subCard).join("")
+        : `<div class="card"><div class="empty">${ui.icon("clock")}<strong>مفيش حصص</strong>اطلب حصة من ملف المعلم.</div></div>`;
+      return;
+    }
+    if (subTab === "active") {
+      box.innerHTML = active.length
+        ? active.map(subCard).join("")
+        : emptyCard("مفيش اشتراك ساري دلوقتي");
+      return;
+    }
+    box.innerHTML = ended.length
+      ? ended.map(subCard).join("")
+      : emptyCard("مفيش اشتراكات منتهية أو ملغية");
   }
 
   async function loadNotifications() {
@@ -390,12 +479,17 @@ if (session) {
   }
 
   /* ----- الأحداث ----- */
-  ui.qsa(".tab").forEach((t) => t.addEventListener("click", () => {
+  ui.qsa(".tab[data-tab]").forEach((t) => t.addEventListener("click", () => {
     showTab(t.dataset.tab);
     if (t.dataset.tab === "exams") loadExams();
     if (t.dataset.tab === "teachers") loadTeachers();
     if (t.dataset.tab === "subs") loadSubs();
     if (t.dataset.tab === "notifications") loadNotifications();
+  }));
+
+  ui.qsa("[data-subtab]").forEach((b) => b.addEventListener("click", () => {
+    subTab = b.dataset.subtab;
+    renderSubs();
   }));
 
   ui.qs("#classSelect").addEventListener("change", async (e) => {
