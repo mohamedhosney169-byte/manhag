@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>المحادثات — منهاج</title>
+  <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/styles.css">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("edu_theme");
+        if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+        else if (window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="app__main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page">
+        <div class="page__head">
+          <h1>المحادثات</h1>
+          <p class="muted">كل محادثاتك، والأصدقاء اللي تقدر تتكلم معاهم</p>
+        </div>
+
+        <div class="tabs" role="tablist">
+          <button class="tab is-active" type="button" data-tab="threads" role="tab">المحادثات <span class="count" id="cntThreads">0</span></button>
+          <button class="tab" type="button" data-tab="friends" role="tab">الأصدقاء <span class="count" id="cntFriends">0</span></button>
+        </div>
+
+        <section id="tab-threads">
+          <div class="card" style="margin-bottom:1rem">
+            <div class="row" style="gap:.5rem;flex-wrap:wrap;align-items:center">
+              <div class="field" style="margin:0;flex:1;min-width:200px">
+                <label for="threadSearch">بحث</label>
+                <input class="input" id="threadSearch" placeholder="اسم اللي بتكلمه…">
+              </div>
+              <button class="btn btn--primary" type="button" id="newChatBtn" style="margin-top:.9rem">محادثة جديدة</button>
+            </div>
+          </div>
+          <div id="threadsList"></div>
+        </section>
+
+        <section id="tab-friends" hidden>
+          <div class="card" style="margin-bottom:1rem">
+            <div class="card__head">
+              <div><h3>إضافة صديق</h3><p class="muted small">باسم المستخدم أو البريد الإلكتروني — هيوصله طلب يوافق عليه.</p></div>
+            </div>
+            <div class="row" style="gap:.5rem;flex-wrap:wrap;align-items:flex-end">
+              <div class="field" style="margin:0;flex:1;min-width:200px">
+                <label for="friendQuery">اسم المستخدم أو الإيميل</label>
+                <input class="input" id="friendQuery" placeholder="مثال: mohamed أو name@mail.com" dir="ltr">
+              </div>
+              <button class="btn btn--primary" type="button" id="addFriendBtn">ابعت طلب صداقة</button>
+            </div>
+            <p class="formerror" id="friendError" hidden></p>
+          </div>
+          <div id="friendsList"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="modal" id="newChatModal" hidden>
+    <div class="modal__dialog" role="dialog" aria-modal="true" aria-labelledby="newChatTitle">
+      <h3 id="newChatTitle">محادثة جديدة</h3>
+      <p class="muted small">اختار صديق تبدأ معاه محادثة.</p>
+      <div id="newChatList" style="max-height:340px;overflow:auto"></div>
+      <div class="row" style="justify-content:flex-end;margin-top:1rem">
+        <button class="btn btn--ghost" type="button" data-close="newChatModal">إلغاء</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="../assets/js/pages/chats.js"></script>
+</body>
+</html>
