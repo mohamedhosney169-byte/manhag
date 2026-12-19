@@ -17,11 +17,25 @@ const session = await requireSession({ roles: ["student", "teacher", "manager"],
 
 if (session) {
   const me = session.profile;
-  ui.renderShell({ active: "student", profile: me, title: "لوحة الطالب", subtitle: "دروسك وواجباتك" });
+  const PAGE_TITLE = { student: "لوحة الطالب", teacher: "لوحة المعلم", manager: "لوحة الإدارة" }[me.role] || "لوحة الطالب";
+  const PAGE_SUB = { student: "دروسك وواجباتك", teacher: "فصولك ومحتواها", manager: "متابعة الفصول" }[me.role] || "";
+  ui.renderShell({ active: "student", profile: me, title: PAGE_TITLE, subtitle: PAGE_SUB });
+  const head = ui.qs(".page__head h1");
+  if (head) head.textContent = PAGE_TITLE;
+  const headSub = ui.qs(".page__head .muted");
+  if (headSub && me.role !== "student") headSub.textContent = "فصولك اللي بتدرّسها ومحتواها";
   ui.hydrateIcons();
   if (me.role === "student") mountBottomNav("student");
+  if (me.role !== "student") {
+    // المعلم مش بيشترك: مفيش تبويب اشتراكات ولا محتواه
+    const subsTab = ui.qs('.tab[data-tab="subs"]');
+    if (subsTab) subsTab.remove();
+    const subsSection = ui.qs("#tab-subs");
+    if (subsSection) subsSection.hidden = true;
+  }
 
   const CLASS_KEY = "manhag_student_class";
+  const isStudent = me.role === "student";
   let classes = [];
   let directory = [];
   let currentId = localStorage.getItem(CLASS_KEY) || null;
@@ -85,9 +99,11 @@ if (session) {
   function showTab(name) {
     ui.qsa(".tab[data-tab]").forEach((t) => t.classList.toggle("is-active", t.dataset.tab === name));
     ["classes", "teachers", "subs", "lessons", "assignments", "exams", "board", "decks", "games", "lab", "notifications"].forEach((k) => {
-      ui.qs(`#tab-${k}`).hidden = k !== name;
+      const sec = ui.qs(`#tab-${k}`);
+      if (sec) sec.hidden = k !== name;
     });
-    ui.qs("#classBar").hidden = !currentId || name === "classes" || name === "teachers" || name === "subs" || name === "notifications";
+    const bar = ui.qs("#classBar");
+    if (bar) bar.hidden = !currentId || name === "classes" || name === "teachers" || name === "subs" || name === "notifications";
     if (name === "board") loadBoard();
     if (name === "decks") loadDecks();
     if (name === "games") loadGames();
@@ -96,9 +112,10 @@ if (session) {
   }
 
   async function loadClasses() {
+    // المعلم/المدير: فصولهم بس — مفيش دليل اشتراك ولا رموز
     const [mine, dir] = await Promise.all([
       api.studentClasses(),
-      api.classDirectory ? api.classDirectory().catch(() => []) : Promise.resolve([])
+      isStudent && api.classDirectory ? api.classDirectory().catch(() => []) : Promise.resolve([])
     ]);
     classes = mine;
     directory = dir;
@@ -353,7 +370,7 @@ if (session) {
         <span class="badge ${closed ? "badge--suspended" : "badge--active"}">${closed ? "مغلق" : "مفتوح"}</span>
       </div>
       <p class="small muted">${ui.esc(c.description || "")}</p>
-      <p class="small muted">عدد الطلاب: ${count == null ? "—" : Number(count).toLocaleString("en-US")} · ${c.isFree === false ? "مدفوع" : "مجاني"}</p>
+      ${count == null && !isStudent ? "" : `<p class="small muted">عدد الطلاب: ${count == null ? "—" : Number(count).toLocaleString("en-US")}${isStudent ? ` · ${c.isFree === false ? "مدفوع" : "مجاني"}` : ""}</p>`}
       ${(extra && extra.html) || ""}
     </div>`;
   }
@@ -366,12 +383,12 @@ if (session) {
       const d = byId.get(c.id);
       const closed = c.isActive === false || (d && d.isActive === false);
       const access = d ? d.hasAccess !== false : c.isFree !== false;
-      const note = closed ? "الفصل مغلق الآن" : (!access ? "محتاج تشترك الأول" : "");
+      const note = closed ? "الفصل مغلق الآن" : (!isStudent ? "" : (!access ? "محتاج تشترك الأول" : ""));
       const html = `
         ${note ? `<p class="small" data-class-note>${note}</p>` : ""}
         <div class="row" style="gap:.4rem;flex-wrap:wrap">
           <button class="btn btn--primary btn--sm" type="button" data-open-class="${c.id}" ${closed ? "disabled" : ""}>فتح الفصل</button>
-          ${!access && !closed ? '<a class="btn btn--ghost btn--sm" href="student.html#subs">الاشتراك</a>' : ""}
+          ${isStudent && !access && !closed ? '<a class="btn btn--ghost btn--sm" href="student.html#subs">الاشتراك</a>' : ""}
         </div>`;
       return classBox(c, { dir: d, html });
     }).join("");
@@ -400,11 +417,11 @@ if (session) {
           ${classes.length ? `<div class="grid grid--2">${mine}</div>`
             : '<div class="card"><div class="empty">' + ui.icon("book") + '<strong>مشترك في فصول لسه</strong>ابعت طلب انضمام من «المعلمين والفصول»، أو ادخل برمز الفصل من تحت.</div></div>'}
         </section>
-        <section>
+        ${isStudent ? `<section>
           <h2 class="h3" style="margin:1.2rem 0 .6rem">فصول متاحة للاشتراك</h2>
           ${directory.some((d) => !d.joined) ? `<div class="grid grid--2">${available}</div>`
             : '<div class="card"><div class="empty">مفيش فصول متاحة دلوقتي.</div></div>'}
-        </section>
+        </section>` : ""}
       </div>`;
   }
 
