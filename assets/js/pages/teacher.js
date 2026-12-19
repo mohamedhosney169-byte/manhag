@@ -1,13 +1,13 @@
 /* لوحة المعلم — فصول، طلاب، منهج، اختبارات، حصص، إشعارات، دردشة */
-import { api } from "../backend.js";
-import { ROLES } from "../config.js";
-import { requireSession } from "../guard.js";
-import * as ui from "../ui.js";
-import { mountBottomNav } from "../bottomnav.js";
-import { mountWhiteboard } from "../whiteboard.js";
-import { mountStudio } from "../slides.js";
-import { mountGames } from "../games.js";
-import { mountLabs } from "../labs.js";
+import { api } from "../backend.js?v=20261219-1055";
+import { ROLES } from "../config.js?v=20261219-1055";
+import { requireSession } from "../guard.js?v=20261219-1055";
+import * as ui from "../ui.js?v=20261219-1055";
+import { mountBottomNav } from "../bottomnav.js?v=20261219-1055";
+import { mountWhiteboard } from "../whiteboard.js?v=20261219-1055";
+import { mountStudio } from "../slides.js?v=20261219-1055";
+import { mountGames } from "../games.js?v=20261219-1055";
+import { mountLabs } from "../labs.js?v=20261219-1055";
 
 ui.initTheme();
 ui.applyAppName();
@@ -1249,6 +1249,7 @@ if (session) {
   /* ----- الفصل ----- */
   ui.qs("#newClassBtn").addEventListener("click", () => {
     ui.qs("#classForm").reset();
+    ui.qs("#clsFree").checked = true;
     ui.qs("#clsId").value = "";
     ui.qs("#classModalTitle").textContent = "فصل جديد";
     ui.showError(ui.qs("#classError"), "");
@@ -1262,7 +1263,8 @@ if (session) {
     const payload = {
       name: ui.qs("#clsName").value.trim(),
       gradeLevel: ui.qs("#clsGrade").value.trim(),
-      description: ui.qs("#clsDesc").value.trim()
+      description: ui.qs("#clsDesc").value.trim(),
+      isFree: !!ui.qs("#clsFree").checked
     };
     if (payload.name.length < 2) return ui.showError(ui.qs("#classError"), "اكتب اسم الفصل");
     const btn = ui.qs("#classSubmit");
@@ -1697,6 +1699,7 @@ if (session) {
       ui.qs("#clsId").value = c.id;
       ui.qs("#clsName").value = c.name;
       ui.qs("#clsGrade").value = c.gradeLevel || "";
+      ui.qs("#clsFree").checked = c.isFree !== false;
       ui.qs("#clsDesc").value = c.description || "";
       ui.qs("#classModalTitle").textContent = "تعديل الفصل";
       ui.qs("#classModal").hidden = false;
