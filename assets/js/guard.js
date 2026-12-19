@@ -8,6 +8,7 @@
 
 import { api } from "./backend.js";
 import { stateScreen } from "./ui.js";
+import { mountBell } from "./notifications.js";
 
 /** يخرج المستخدم ويرجّعه لصفحة الدخول */
 export async function logout() {
@@ -52,6 +53,8 @@ export async function requireSession({ roles = null, allowPending = true } = {})
     });
     return null;
   }
+
+  try { mountBell(); } catch (e) { console.warn(e); }
 
   if (profile.status === "suspended") {
     stateScreen({
