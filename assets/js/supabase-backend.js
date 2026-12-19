@@ -1365,6 +1365,30 @@ export function createSupabaseBackend(config) {
       return { id: data.id };
     },
 
+    /* ---------------- المرحلة 12: الاستوديو (سلايدات) ---------------- */
+    async classDecks(classId) {
+      const { data, error } = await client.rpc("class_decks", { p_class: classId });
+      if (error) throw mapError(error);
+      return data || { isTeacher: false, decks: [] };
+    },
+    async saveSlideDeck(payload) {
+      const { data, error } = await client.rpc("save_slide_deck", {
+        p_class: payload.classId,
+        p_id: payload.id || null,
+        p_title: payload.title,
+        p_template: payload.template || "lesson",
+        p_slides: payload.slides || [],
+        p_publish: !!payload.publish
+      });
+      if (error) throw mapError(error);
+      return data;
+    },
+    async deleteSlideDeck(id) {
+      const { data, error } = await client.rpc("delete_slide_deck", { p_id: id });
+      if (error) throw mapError(error);
+      return data;
+    },
+
     /* ---------------- المرحلة 11: الحضور + تصحيح الواجبات ---------------- */
     async markAttendance(classId, date, rows) {
       const { data, error } = await client.rpc("mark_attendance", {
