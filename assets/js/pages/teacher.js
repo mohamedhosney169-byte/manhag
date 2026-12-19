@@ -381,6 +381,12 @@ if (session) {
     renderCourses();
   }
 
+  function statCard(icon, num, label, tone) {
+    const style = tone ? `style="background:var(--${tone}-soft);color:var(--${tone})"` : "";
+    return `<div class="stat"><div class="stat__icon" ${style}>${ui.icon(icon)}</div>
+      <div><div class="stat__num">${Number(num || 0).toLocaleString("en-US")}</div><div class="stat__label">${ui.esc(label)}</div></div></div>`;
+  }
+
   function renderCourses() {
     const box = ui.qs("#coursesBox");
     if (!box) return;
