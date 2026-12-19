@@ -3,7 +3,7 @@
    مفيش أي كود خاص بقاعدة بيانات هنا، فتقدر تعدّل الشكل براحتك.
    ========================================================================== */
 
-import { APP, ROLES } from "./config.js";
+import { APP, ROLES } from "./config.js?v=20261219-1045";
 
 /* ------------------------------ اختيار عناصر ------------------------------ */
 export const qs = (sel, root = document) => root.querySelector(sel);
@@ -401,7 +401,10 @@ function wireShellAccess() {
   });
 }
 
+let disposeShellMenu = null;
+
 export function renderShell({ active = "", profile, title = "", subtitle = "" }) {
+  disposeShellMenu?.();
   const role = profile?.role || null;
   const name = profile?.profile?.fullName || profile?.meta?.username || "مستخدم";
   const roleText = role && ROLES[role] ? ROLES[role].label : "بانتظار الموافقة";
@@ -450,42 +453,96 @@ export function renderShell({ active = "", profile, title = "", subtitle = "" })
       <button class="iconbtn" type="button" data-theme-icon id="themeBtn" aria-label="تبديل الوضع الليلي"></button>`;
   }
 
-  // فتح/غلق القائمة على الموبايل
-  const overlay = document.createElement("div");
-  overlay.className = "overlay";
-  overlay.id = "overlay";
-  overlay.hidden = true;
-  document.body.appendChild(overlay);
-
   const menuButton = qs("#menuBtn");
   const mobile = window.matchMedia("(max-width: 1024px)");
-  const navAccess = (open) => {
-    if (!sidebar) return;
-    sidebar.inert = mobile.matches && !open;
-    menuButton?.setAttribute("aria-expanded", String(open));
-  };
-  const openMenu = () => {
-    sidebar?.classList.add("is-open");
-    overlay.hidden = false;
-    navAccess(true);
-    sidebar?.querySelector('a[aria-current="page"],a')?.focus();
-  };
-  const closeMenu = (restore = false) => {
-    const wasOpen = sidebar?.classList.contains("is-open");
-    sidebar?.classList.remove("is-open");
+  if (sidebar && menuButton) {
+    const listeners = new AbortController();
+    const on = { signal: listeners.signal };
+    const home = document.createComment("sidebar position");
+    sidebar.before(home);
+    const originalSidebarStyle = sidebar.getAttribute("style");
+    const overlay = document.createElement("div");
+    overlay.className = "overlay";
+    overlay.id = "overlay";
     overlay.hidden = true;
-    navAccess(false);
-    if (wasOpen && restore && mobile.matches) menuButton?.focus();
-  };
-  navAccess(false);
-  mobile.addEventListener("change", () => closeMenu());
-  menuButton?.addEventListener("click", () => overlay.hidden ? openMenu() : closeMenu(true));
-  overlay.addEventListener("click", () => closeMenu(true));
-  sidebar?.addEventListener("click", (e) => { if (e.target.closest("a")) closeMenu(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !overlay.hidden) closeMenu(true); });
+    overlay.setAttribute("aria-hidden", "true");
+    document.body.appendChild(overlay);
+    const closeButton = document.createElement("button");
+    closeButton.type = "button";
+    closeButton.className = "btn btn--ghost btn--sm sidebar__close";
+    closeButton.innerHTML = `${icon("x")} إغلاق القائمة`;
+    closeButton.hidden = true;
+    sidebar.prepend(closeButton);
+    let open = false;
+
+    const style = (el, declarations) => Object.entries(declarations).forEach(([key, value]) => el.style.setProperty(key, value, "important"));
+    const setExpanded = () => {
+      sidebar.inert = mobile.matches && !open;
+      menuButton.setAttribute("aria-expanded", String(open));
+    };
+    const openMenu = () => {
+      if (open || !mobile.matches) return;
+      open = true;
+      // Put both elements in the same viewport stacking context, outside .app.
+      document.body.appendChild(sidebar);
+      document.body.classList.add("nav-open");
+      overlay.hidden = false;
+      sidebar.classList.add("is-open");
+      sidebar.setAttribute("role", "dialog");
+      sidebar.setAttribute("aria-modal", "true");
+      sidebar.setAttribute("aria-label", "القائمة الرئيسية");
+      closeButton.hidden = false;
+      style(overlay, { display: "block", position: "fixed", inset: "0", "z-index": "1000", background: "var(--modal-scrim, rgba(8, 18, 28, .58))" });
+      style(sidebar, { position: "fixed", "inset-block": "0", "inset-inline-start": "0", "inset-inline-end": "auto", width: "min(84vw, 280px)", height: "100%", transform: "translateX(0)", visibility: "visible", "z-index": "1001", "overflow-y": "auto", background: "var(--surface, #fff)" });
+      setExpanded();
+      closeButton.focus({ preventScroll: true });
+    };
+    const closeMenu = (restore = false) => {
+      if (!open) { setExpanded(); return; }
+      open = false;
+      document.body.classList.remove("nav-open");
+      sidebar.classList.remove("is-open");
+      sidebar.removeAttribute("role");
+      sidebar.removeAttribute("aria-modal");
+      sidebar.removeAttribute("aria-label");
+      if (originalSidebarStyle === null) sidebar.removeAttribute("style");
+      else sidebar.setAttribute("style", originalSidebarStyle);
+      overlay.removeAttribute("style");
+      overlay.hidden = true;
+      closeButton.hidden = true;
+      home.after(sidebar);
+      setExpanded();
+      if (restore && mobile.matches) menuButton.focus({ preventScroll: true });
+    };
+    setExpanded();
+    mobile.addEventListener("change", () => closeMenu(), on);
+    menuButton.addEventListener("click", () => open ? closeMenu(true) : openMenu(), on);
+    overlay.addEventListener("click", () => closeMenu(true), on);
+    closeButton.addEventListener("click", () => closeMenu(true), on);
+    sidebar.addEventListener("click", (e) => { if (e.target.closest("a")) closeMenu(); }, on);
+    document.addEventListener("keydown", (e) => {
+      if (!open || e.defaultPrevented) return;
+      if (e.key === "Escape") { e.preventDefault(); closeMenu(true); return; }
+      if (e.key !== "Tab") return;
+      const controls = qsa("a[href], button:not(:disabled)", sidebar).filter((el) => el.getClientRects().length);
+      const first = controls[0], last = controls.at(-1);
+      if (!sidebar.contains(document.activeElement) || (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first)?.focus();
+      }
+    }, on);
+    disposeShellMenu = () => {
+      listeners.abort();
+      closeMenu();
+      sidebar.inert = false;
+      overlay.remove();
+      closeButton.remove();
+      home.remove();
+    };
+  }
   wireShellAccess();
   if (role && !document.querySelector(".bottomnav")) {
-    import("./bottomnav.js").then(({ mountBottomNav }) => mountBottomNav(role)).catch((err) => console.warn(err));
+    import("./bottomnav.js?v=20261219-1045").then(({ mountBottomNav }) => mountBottomNav(role)).catch((err) => console.warn(err));
   }
 
   qs("#themeBtn")?.addEventListener("click", toggleTheme);
