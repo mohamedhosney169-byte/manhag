@@ -336,7 +336,11 @@ if (session) {
     }
   });
 
-  if (location.hash === "#requests") ui.qs('.tab[data-tab="requests"]')?.click();
+  function openHashTab() {
+    ui.qsa(".tab[data-tab]").find((tab) => tab.dataset.tab === location.hash.slice(1))?.click();
+  }
+  window.addEventListener("hashchange", openHashTab);
+  openHashTab();
 
   /* ------------------------------ رسم المستخدمين ------------------------------ */
   function roleSelect(uid, current, disabled) {

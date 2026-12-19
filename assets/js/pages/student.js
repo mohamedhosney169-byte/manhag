@@ -19,7 +19,7 @@ if (session) {
   const me = session.profile;
   ui.renderShell({ active: "student", profile: me, title: "لوحة الطالب", subtitle: "دروسك وواجباتك" });
   ui.hydrateIcons();
-  mountBottomNav("student");
+  if (me.role === "student") mountBottomNav("student");
 
   const CLASS_KEY = "manhag_student_class";
   let classes = [];
@@ -731,11 +731,20 @@ if (session) {
     } catch (err) { ui.toast(err.message || "تعذّر التحديث", "err"); }
   });
 
+  function openHashTab() {
+    const name = location.hash.slice(1);
+    const tab = ui.qsa(".tab[data-tab]").find((button) => button.dataset.tab === name);
+    if (!tab) return false;
+    tab.click();
+    return true;
+  }
+  window.addEventListener("hashchange", openHashTab);
+
   try {
     await loadClasses();
     await loadClass();
     await loadParentRequests();
-    showTab("classes");
+    if (!openHashTab()) showTab("classes");
     await api.recordSession(`${navigator.platform || "جهاز"} · ${navigator.language || ""}`).catch(() => {});
   } catch (err) {
     console.error(err);

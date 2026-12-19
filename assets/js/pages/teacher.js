@@ -18,7 +18,7 @@ if (session) {
   const me = session.profile;
   ui.renderShell({ active: "teacher", profile: me, title: "لوحة المعلم", subtitle: "فصولك وطلابك" });
   ui.hydrateIcons();
-  mountBottomNav("teacher");
+  if (me.role === "teacher") mountBottomNav("teacher");
 
   const CLASS_KEY = "manhag_current_class";
   const $ = (s) => ui.qs(s);
@@ -2062,13 +2062,22 @@ if (session) {
     }
   });
 
+  function openHashTab() {
+    const name = location.hash.slice(1);
+    const tab = ui.qsa(".tab[data-tab]").find((button) => button.dataset.tab === name);
+    if (!tab) return false;
+    tab.click();
+    return true;
+  }
+  window.addEventListener("hashchange", openHashTab);
+
   /* ------------------------------ التشغيل ------------------------------ */
     try {
       await loadClasses();
       await loadClassData();
       await loadJoinRequests();
       await loadSubs();
-      showTab(classes.length ? "classes" : "classes");
+      if (!openHashTab()) showTab("classes");
       chatTimer = setInterval(() => {
         if (!ui.qs("#tab-chat").hidden) loadChat();
       }, 15000);

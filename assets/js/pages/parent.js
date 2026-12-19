@@ -2,6 +2,7 @@
 import { api } from "../backend.js";
 import { requireSession } from "../guard.js";
 import * as ui from "../ui.js";
+import { mountBottomNav } from "../bottomnav.js";
 
 ui.initTheme();
 ui.applyAppName();
@@ -15,6 +16,26 @@ if (session) {
 
   let children = [];
   let selectedId = null;
+
+  const sections = [
+    { id: "overview", label: "الرئيسية", target: "#parentOverview" },
+    { id: "children", label: "أبنائي", target: "#parentChildren" },
+    { id: "follow", label: "المتابعة", target: "#parentFollow" },
+    { id: "link", label: "ربط طالب", target: "#parentLink" }
+  ];
+  function revealSection(id) {
+    const section = sections.find((item) => item.id === id);
+    if (!section) return;
+    ui.qs("#parentFollowHint").hidden = id !== "follow" || !!selectedId;
+    const target = ui.qs(section.target);
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  }
+  const moreLinks = ui.qsa("#sidebar .nav a")
+    .filter((a) => ["home.html", "wallet.html", "profile.html", "settings.html", "support.html", "about.html"].includes(a.getAttribute("href")))
+    .map((a) => ({ href: a.getAttribute("href"), label: a.getAttribute("href") === "home.html" ? "الرئيسية للمنصة" : a.querySelector("span")?.textContent || a.textContent }));
+  const bottom = me.role === "parent" ? mountBottomNav("parent", { sections, links: moreLinks, onSection: revealSection }) : null;
+  ui.qs("#parentGoChildren").addEventListener("click", () => { bottom?.setActive("children"); revealSection("children"); });
 
   async function loadChildren() {
     const box = ui.qs("#childrenList");
@@ -53,6 +74,7 @@ if (session) {
     selectedId = studentId;
     const child = children.find((c) => c.studentId === studentId);
     ui.qs("#childCard").hidden = false;
+    ui.qs("#parentFollowHint").hidden = true;
     ui.qs("#childName").textContent = child?.fullName || "الطالب";
     ui.qs("#childMeta").textContent = `@${child?.username || ""}`;
     await loadChildData();
@@ -71,7 +93,7 @@ if (session) {
         ? data.exams.map((e) => `
             <div class="row row--between" style="border-bottom:1px solid var(--line);padding:.4rem 0">
               <span class="small">${ui.esc(e.title)}</span>
-              <span class="badge ${e.score >= e.totalPoints * 0.5 ? "badge--active" : "badge--pending"}">${e.score} / ${e.totalPoints}</span>
+              <span dir="ltr" class="badge ${e.score >= e.totalPoints * 0.5 ? "badge--active" : "badge--pending"}">${e.score} / ${e.totalPoints}</span>
             </div>`).join("")
         : `<p class="small muted">مفيش نتائج اختبارات بعد.</p>`;
 
@@ -124,13 +146,22 @@ if (session) {
 
   document.addEventListener("click", (e) => {
     const open = e.target.closest("[data-open-child]");
-    if (open) openChild(open.dataset.openChild);
+    if (open) {
+      openChild(open.dataset.openChild);
+      if (matchMedia("(max-width: 768px)").matches) { bottom?.setActive("follow"); revealSection("follow"); }
+    }
   });
 
   try {
     await loadChildren();
     const approved = children.find((c) => c.status === "approved");
     if (approved) await openChild(approved.studentId);
+    const openHashSection = () => {
+      const id = location.hash.slice(1);
+      if (sections.some((item) => item.id === id)) { bottom?.setActive(id); revealSection(id); }
+    };
+    openHashSection();
+    window.addEventListener("hashchange", openHashSection);
     await api.recordSession(`${navigator.platform || "جهاز"} · ولي أمر`).catch(() => {});
   } catch (err) {
     console.error(err);
