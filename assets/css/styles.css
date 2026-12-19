@@ -782,3 +782,41 @@ details.faq p { margin: .6rem 0 0; font-size: .86rem; color: var(--muted); }
 .wb__tools .btn.is-on { background: var(--brand-soft, #eff6ff); border-color: var(--brand-500, #2563eb); }
 .wb__stage { border: 1px solid var(--line, #e2e8f0); border-radius: 14px; overflow: hidden; background: #fff; }
 .wb__stage canvas { display: block; width: 100%; height: auto; touch-action: none; cursor: crosshair; }
+
+/* ==========================================================================
+   المرحلة 12: الاستوديو والسلايدات
+   ========================================================================== */
+.slide {
+  position: relative;
+  background: linear-gradient(160deg, #ffffff, #f1f5f9);
+  border: 1px solid var(--line, #e2e8f0);
+  border-radius: 16px;
+  padding: 2rem;
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: .8rem;
+}
+.slide h2 { margin: 0; font-size: 1.6rem; }
+.slide p { margin: 0; color: var(--muted, #64748b); }
+.slide__kicker { font-size: .75rem; letter-spacing: .08rem; color: var(--brand-500, #2563eb); }
+.slide__num { position: absolute; bottom: .8rem; inset-inline-start: 1rem; font-size: .7rem; color: var(--muted, #94a3b8); }
+.slide--title { justify-content: center; align-items: center; text-align: center; }
+.slide--title h2 { font-size: 2.1rem; }
+.slide__bullets, .slide__options { margin: 0; padding-inline-start: 1.2rem; display: flex; flex-direction: column; gap: .4rem; font-size: 1.02rem; }
+.slide__two { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; white-space: pre-wrap; }
+.slide__two > div { background: var(--surface-2, #f8fafc); border-radius: 12px; padding: .8rem; }
+
+.presenter {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: #0b1220;
+  display: flex;
+  flex-direction: column;
+  padding: 1rem;
+  gap: .8rem;
+}
+.presenter__bar { display: flex; align-items: center; justify-content: space-between; gap: .6rem; color: #fff; }
+.presenter__stage { flex: 1; display: flex; }
+.presenter__stage .slide { flex: 1; max-width: 1000px; margin: 0 auto; }
