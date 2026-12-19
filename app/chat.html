@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>محادثة — منهاج</title>
+  <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/styles.css">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("edu_theme");
+        if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+        else if (window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="app__main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page">
+        <div class="page__head">
+          <div class="row row--between" style="align-items:center;flex-wrap:wrap;gap:.6rem">
+            <div>
+              <h1 id="chatName">المحادثة</h1>
+              <p class="muted" id="chatMeta">بيتم التحميل…</p>
+            </div>
+            <a class="btn btn--ghost btn--sm" href="chats.html">كل المحادثات</a>
+          </div>
+        </div>
+
+        <section class="card chatbox">
+          <div class="chatbox__stream" id="chatStream">
+            <div class="skeleton" style="height:60px;margin-bottom:.6rem"></div>
+            <div class="skeleton" style="height:60px;width:60%;margin-bottom:.6rem"></div>
+          </div>
+          <div class="chatbox__typing" id="chatTyping" hidden></div>
+          <form class="chatbox__composer" id="chatForm">
+            <input class="input" id="chatInput" placeholder="اكتب رسالة…" autocomplete="off" maxlength="2000">
+            <button class="btn btn--primary" type="submit" id="chatSend" aria-label="إرسال">إرسال</button>
+          </form>
+          <p class="formerror" id="chatError" hidden></p>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script type="module" src="../assets/js/pages/chat.js"></script>
+</body>
+</html>
