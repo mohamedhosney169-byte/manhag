@@ -70,6 +70,19 @@ if (session) {
               <span class="badge ${a.score === null ? "badge--pending" : "badge--active"}">${a.score === null ? "بانتظار التصحيح" : `الدرجة ${a.score}`}</span>
             </div>`).join("")
         : `<p class="small muted">مفيش تسليمات بعد.</p>`;
+
+      try {
+        const att = await api.studentAttendance(selectedId);
+        const sm = att && att.summary;
+        ui.qs("#childAttendance").innerHTML = sm && sm.total
+          ? `<div class="row row--between" style="padding:.3rem 0">
+               <span class="small">حاضر ${sm.present} · متأخر ${sm.late} · غائب ${sm.absent}</span>
+               <span class="badge ${Number(sm.percent) >= 75 ? "badge--active" : "badge--pending"}">${sm.percent === null ? "—" : `${sm.percent}%`}</span>
+             </div>`
+          : `<p class="small muted">مفيش سجل حضور لسه.</p>`;
+      } catch (e) {
+        ui.qs("#childAttendance").innerHTML = `<p class="small muted">تعذّر تحميل الحضور</p>`;
+      }
     } catch (err) {
       ui.toast(err.message || "تعذّر تحميل بيانات الطالب", "err");
     }
