@@ -1030,3 +1030,5 @@ main[tabindex="-1"] { scroll-margin-block-start: var(--nav-clearance); }
 
 .btn--warn { background: var(--warn-soft); color: var(--warn); }
 .btn--warn:hover { background: var(--warn); color: var(--on-brand); }
+
+.toasts { pointer-events: none; }
