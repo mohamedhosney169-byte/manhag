@@ -51,7 +51,7 @@ if (session) {
 
   function showTab(name) {
     ui.qsa(".tab").forEach((t) => t.classList.toggle("is-active", t.dataset.tab === name));
-    ["classes", "students", "joins", "subs", "comm", "courses", "curriculum", "exams", "sessions", "notifications", "chat"].forEach((k) => {
+    ["classes", "students", "joins", "subs", "comm", "courses", "curriculum", "exams", "homework", "attendance", "sessions", "notifications", "chat"].forEach((k) => {
       const sec = ui.qs(`#tab-${k}`);
       if (sec) sec.hidden = k !== name;
     });
@@ -62,6 +62,8 @@ if (session) {
     if (name === "joins") loadJoinRequests();
     if (name === "subs") loadSubs();
     if (name === "notifications") loadNotifications();
+    if (name === "attendance") loadAttendance();
+    if (name === "homework") loadHomework();
   }
 
   /* ------------------------------ تحميل ------------------------------ */
@@ -875,6 +877,119 @@ if (session) {
       </div>`).join("");
   }
 
+  /* ------------------------------ الحضور ------------------------------ */
+  let attDate = new Date().toISOString().slice(0, 10);
+  let attRows = [];
+
+  async function loadAttendance() {
+    const list = ui.qs("#attendanceList");
+    const rep = ui.qs("#attendanceReport");
+    if (!currentId) { list.innerHTML = '<p class="small muted">اختار فصل الأول.</p>'; return; }
+    ui.qs("#attendanceDate").value = attDate;
+    list.innerHTML = '<div class="skeleton" style="height:80px"></div>';
+    try {
+      const data = await api.classAttendance(currentId, attDate);
+      attRows = (data.students || []).map((r) => ({ ...r, status: r.status || "" }));
+      renderAttendance();
+      const report = await api.attendanceReport(currentId);
+      rep.innerHTML = report.length
+        ? `<div class="table-wrap"><table class="table">
+            <thead><tr><th>الطالب</th><th>حاضر</th><th>متأخر</th><th>غائب</th><th>النسبة</th></tr></thead>
+            <tbody>${report.map((r) => `<tr>
+              <td>${ui.esc(r.name)}</td><td>${r.present}</td><td>${r.late}</td><td>${r.absent}</td>
+              <td>${r.percent === null ? "—" : `${r.percent}%`}</td></tr>`).join("")}</tbody>
+          </table></div>`
+        : '<p class="small muted">لسه مفيش تسجيل حضور.</p>';
+    } catch (err) {
+      list.innerHTML = `<p class="small muted">${ui.esc(err.message || "تعذّر تحميل الحضور")}</p>`;
+    }
+  }
+
+  function renderAttendance() {
+    const list = ui.qs("#attendanceList");
+    if (!attRows.length) {
+      list.innerHTML = '<p class="small muted">مفيش طلاب في الفصل ده.</p>';
+      return;
+    }
+    list.innerHTML = attRows.map((r, i) => `
+      <div class="row row--between" style="gap:.5rem;padding:.55rem 0;border-bottom:1px solid var(--line);flex-wrap:wrap">
+        <strong class="small">${ui.esc(r.name)}</strong>
+        <div class="row" style="gap:.3rem">
+          <button class="btn btn--sm ${r.status === "present" ? "btn--ok" : "btn--ghost"}" type="button" data-att="${i}" data-status="present">حاضر</button>
+          <button class="btn btn--sm ${r.status === "late" ? "btn--warn" : "btn--ghost"}" type="button" data-att="${i}" data-status="late">متأخر</button>
+          <button class="btn btn--sm ${r.status === "absent" ? "btn--danger" : "btn--ghost"}" type="button" data-att="${i}" data-status="absent">غائب</button>
+        </div>
+      </div>`).join("");
+  }
+
+  /* ------------------------------ الواجبات ------------------------------ */
+  let homework = [];
+  let gradingAssignment = null;
+
+  async function loadHomework() {
+    const box = ui.qs("#homeworkList");
+    if (!currentId) { box.innerHTML = '<p class="small muted">اختار فصل الأول.</p>'; return; }
+    box.innerHTML = '<div class="skeleton" style="height:80px"></div>';
+    try {
+      homework = await api.classAssignments(currentId);
+    } catch (err) {
+      box.innerHTML = `<p class="small muted">${ui.esc(err.message || "تعذّر تحميل الواجبات")}</p>`;
+      return;
+    }
+    box.innerHTML = homework.length
+      ? homework.map((a) => `
+        <div class="card" style="margin-bottom:.6rem;box-shadow:none">
+          <div class="row row--between" style="gap:.5rem;flex-wrap:wrap;align-items:flex-start">
+            <div>
+              <strong>${ui.esc(a.title)}</strong>
+              <div class="small muted">من ${a.maxScore} درجة · ${a.submitted} تسليم · ${a.graded} اتصحح${a.dueAt ? ` · آخر موعد ${ui.fmtDateTime(a.dueAt)}` : ""}</div>
+            </div>
+            <button class="btn btn--primary btn--sm" type="button" data-grade-open="${ui.esc(a.id)}" data-title="${ui.esc(a.title)}">تصحيح التسليمات</button>
+          </div>
+        </div>`).join("")
+      : `<div class="empty">${ui.icon("check")}<strong>مفيش واجبات</strong>ضيف أول واجب من زرار «+ واجب».</div>`;
+  }
+
+  async function openGrading(assignmentId, title) {
+    const card = ui.qs("#gradingCard");
+    const box = ui.qs("#gradingList");
+    card.hidden = false;
+    ui.qs("#gradingTitle").textContent = `تصحيح: ${title}`;
+    box.innerHTML = '<div class="skeleton" style="height:80px"></div>';
+    try {
+      const res = await api.assignmentSubmissions(assignmentId);
+      gradingAssignment = { id: assignmentId, maxScore: res.maxScore };
+      ui.qs("#gradingMeta").textContent = `الدرجة من ${res.maxScore}`;
+      const subs = res.submissions || [];
+      box.innerHTML = subs.length
+        ? subs.map((s) => `
+          <div class="card" style="margin-bottom:.6rem;box-shadow:none">
+            <div class="row row--between" style="gap:.5rem;flex-wrap:wrap;align-items:flex-start">
+              <div style="min-width:0">
+                <strong class="small">${ui.esc(s.name)}</strong>
+                ${s.hasSubmission
+                  ? `<div class="small" style="margin-top:.2rem;white-space:pre-wrap">${ui.esc(s.body || "—")}</div>
+                     ${s.fileName ? `<div class="tiny muted">مرفق: ${ui.esc(s.fileName)}</div>` : ""}
+                     <div class="tiny muted">سلّم ${ui.fmtDateTime(s.submittedAt)}</div>`
+                  : '<div class="tiny muted">لسه مسلّمش</div>'}
+              </div>
+              ${s.hasSubmission ? `
+                <div class="row" style="gap:.35rem;align-items:flex-end;flex-wrap:wrap">
+                  <div class="field" style="margin:0;width:90px"><label class="tiny">الدرجة</label>
+                    <input class="input" type="number" min="0" max="${res.maxScore}" step="0.5" value="${s.score === null ? "" : s.score}" data-score="${ui.esc(s.studentId)}"></div>
+                  <div class="field" style="margin:0;min-width:180px"><label class="tiny">ملاحظات</label>
+                    <input class="input" value="${ui.esc(s.feedback || "")}" data-feedback="${ui.esc(s.studentId)}" placeholder="ملاحظاتك للطالب"></div>
+                  <button class="btn btn--primary btn--sm" type="button" data-grade-save="${ui.esc(s.studentId)}">حفظ الدرجة</button>
+                </div>` : ""}
+            </div>
+            ${s.gradedAt ? `<div class="tiny muted" style="margin-top:.3rem">اتصحح ${ui.fmtDateTime(s.gradedAt)}</div>` : ""}
+          </div>`).join("")
+        : '<p class="small muted">مفيش طلاب في الفصل.</p>';
+    } catch (err) {
+      box.innerHTML = `<p class="small muted">${ui.esc(err.message || "تعذّر تحميل التسليمات")}</p>`;
+    }
+  }
+
   /* --------------------------- البث المباشر --------------------------- */
   async function renderLive() {
     const box = ui.qs("#liveBody");
@@ -1212,6 +1327,60 @@ if (session) {
   });
 
   /* ----- الحصص ----- */
+  ui.qs("#saveAttendance").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    if (!currentId) return;
+    const rows = attRows.filter((r) => r.status).map((r) => ({ studentId: r.studentId, status: r.status }));
+    if (!rows.length) { ui.toast("حدد حالة طالب واحد على الأقل", "err"); return; }
+    ui.setBusy(btn, true, "بيتحفظ…");
+    try {
+      await api.markAttendance(currentId, ui.qs("#attendanceDate").value || attDate, rows);
+      ui.toast("الحضور اتحفظ", "ok");
+      await loadAttendance();
+    } catch (err) {
+      ui.toast(err.message || "تعذّر حفظ الحضور", "err");
+    }
+    ui.setBusy(btn, false);
+  });
+
+  ui.qs("#attendanceDate").addEventListener("change", (e) => {
+    attDate = e.target.value || attDate;
+    loadAttendance();
+  });
+
+  ui.qs("#newHomeworkBtn").addEventListener("click", () => {
+    ui.qs("#homeworkForm").reset();
+    ui.qs("#hwError").hidden = true;
+    ui.qs("#homeworkModal").hidden = false;
+  });
+
+  ui.qs("#homeworkForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = ui.qs("#hwSubmit");
+    const err = ui.qs("#hwError");
+    err.hidden = true;
+    ui.setBusy(btn, true, "بيتحفظ…");
+    try {
+      const due = ui.qs("#hwDue").value;
+      await api.saveAssignment({
+        classId: currentId,
+        title: ui.qs("#hwTitle").value.trim(),
+        description: ui.qs("#hwDesc").value.trim(),
+        maxScore: Number(ui.qs("#hwMax").value) || 10,
+        dueAt: due ? new Date(due).toISOString() : null
+      });
+      ui.qs("#homeworkModal").hidden = true;
+      ui.toast("الواجب اتضاف", "ok");
+      await loadHomework();
+    } catch (err2) {
+      err.textContent = err2.message || "تعذّر حفظ الواجب";
+      err.hidden = false;
+    }
+    ui.setBusy(btn, false);
+  });
+
+  ui.qs("#closeGrading").addEventListener("click", () => { ui.qs("#gradingCard").hidden = true; });
+
   ui.qs("#newSessionBtn").addEventListener("click", () => {
     if (!currentId) return ui.toast("اختار فصل الأول", "err");
     ui.qs("#sessionForm").reset();
@@ -1611,6 +1780,37 @@ if (session) {
         ui.toast(err.message || "تعذّر تحديث الطلب", "err");
         ui.setBusy(btn, false);
       }
+      return;
+    }
+
+    const attBtn = t.closest("[data-att]");
+    if (attBtn) {
+      const i = Number(attBtn.dataset.att);
+      if (attRows[i]) attRows[i].status = attBtn.dataset.status;
+      renderAttendance();
+      return;
+    }
+
+    const gradeOpen = t.closest("[data-grade-open]");
+    if (gradeOpen) {
+      openGrading(gradeOpen.dataset.gradeOpen, gradeOpen.dataset.title || "واجب");
+      return;
+    }
+
+    const gradeSave = t.closest("[data-grade-save]");
+    if (gradeSave && gradingAssignment) {
+      const sid = gradeSave.dataset.gradeSave;
+      const scoreEl = ui.qs(`[data-score="${sid}"]`);
+      const fbEl = ui.qs(`[data-feedback="${sid}"]`);
+      ui.setBusy(gradeSave, true, "…");
+      try {
+        await api.gradeSubmission(gradingAssignment.id, sid, scoreEl.value === "" ? null : Number(scoreEl.value), fbEl.value);
+        ui.toast("الدرجة اتحفظت والطالب هيتشعر", "ok");
+        await loadHomework();
+      } catch (err) {
+        ui.toast(err.message || "تعذّر حفظ الدرجة", "err");
+      }
+      ui.setBusy(gradeSave, false);
       return;
     }
 
