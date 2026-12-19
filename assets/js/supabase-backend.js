@@ -614,20 +614,24 @@ export function createSupabaseBackend(config) {
       const { data: members } = await client.from("class_members").select("class_id");
       const counts = {};
       (members || []).forEach((m) => { counts[m.class_id] = (counts[m.class_id] || 0) + 1; });
+      let codes = {};
+      try { codes = await this.myClassCodes(); } catch (e) { codes = {}; }
       return (data || []).map((c) => ({
         id: c.id, teacherId: c.teacher_id, name: c.name, description: c.description || "",
-        gradeLevel: c.grade_level || "", inviteCode: c.invite_code, isActive: c.is_active,
+        gradeLevel: c.grade_level || "", inviteCode: codes[c.id] || c.invite_code || "", isFree: c.is_free !== false,
+        isActive: c.is_active,
         studentCount: counts[c.id] || 0,
         createdAt: c.created_at ? new Date(c.created_at).getTime() : null
       }));
     },
 
-    async createClass({ name, description, gradeLevel }) {
+    async createClass({ name, description, gradeLevel, isFree }) {
       const { data: session } = await client.auth.getSession();
       const uid = session?.session?.user?.id;
       if (!uid) throw fail("لازم تسجّل دخول الأول");
       const { data, error } = await client.from("classes")
-        .insert({ teacher_id: uid, name, description: description || null, grade_level: gradeLevel || null })
+        .insert({ teacher_id: uid, name, description: description || null, grade_level: gradeLevel || null,
+                  is_free: typeof isFree === "boolean" ? isFree : null })
         .select("id").single();
       if (error) throw mapError(error);
       return { id: data.id };
@@ -638,6 +642,7 @@ export function createSupabaseBackend(config) {
       if (patch.name !== undefined) row.name = patch.name;
       if (patch.description !== undefined) row.description = patch.description || null;
       if (patch.gradeLevel !== undefined) row.grade_level = patch.gradeLevel || null;
+      if (patch.isFree !== undefined) row.is_free = !!patch.isFree;
       const { error } = await client.from("classes").update(row).eq("id", id);
       if (error) throw mapError(error);
       return { id };
@@ -980,7 +985,7 @@ export function createSupabaseBackend(config) {
     /* ------------------------------ الطالب ------------------------------ */
     async studentClasses() {
       const { data, error } = await client.from("classes")
-        .select("id, name, description, grade_level, teacher_id").order("name");
+        .select("*").order("name");
       if (error) throw mapError(error);
       const teacherIds = [...new Set((data || []).map((c) => c.teacher_id))];
       let teachers = {};
@@ -992,8 +997,38 @@ export function createSupabaseBackend(config) {
         id: c.id, name: c.name, description: c.description || "", gradeLevel: c.grade_level || "",
         teacherId: c.teacher_id,
         teacherName: teachers[c.teacher_id]?.full_name || "",
-        teacherSpecialization: teachers[c.teacher_id]?.specialization || ""
+        teacherSpecialization: teachers[c.teacher_id]?.specialization || "",
+        isFree: c.is_free !== false,
+        isActive: c.is_active !== false
       }));
+    },
+
+    /* دليل الفصول المتاحة للاشتراك — بدون رمز الفصل */
+    async classDirectory() {
+      const { data, error } = await client.rpc("list_class_directory");
+      if (error) throw mapError(error);
+      return (data || []).map((c) => ({
+        id: c.id, name: c.name, gradeLevel: c.grade_level || "",
+        teacherId: c.teacher_id, teacherName: c.teacher_name || "",
+        isFree: !!c.is_free, isActive: !!c.is_active,
+        membersCount: Number(c.members_count || 0), joined: !!c.joined,
+        hasAccess: !!c.has_access
+      }));
+    },
+
+    /* الانضمام برمز الفصل — القاعدة هي اللي بتحكم */
+    async joinClassByCode(code) {
+      const { data, error } = await client.rpc("join_class_by_code", { p_code: code });
+      if (error) throw mapError(error);
+      return data || {};
+    },
+
+    async myClassCodes() {
+      const { data, error } = await client.rpc("my_class_codes");
+      if (error) throw mapError(error);
+      const map = {};
+      (data || []).forEach((r) => { map[r.class_id] = r.code; });
+      return map;
     },
 
     async listAssignments(classId) {
