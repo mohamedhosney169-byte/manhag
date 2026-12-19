@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/styles.css">
+  <link rel="stylesheet" href="../assets/css/styles.css?v=20261219-1055">
   <script>
     (function () {
       try {
@@ -378,6 +378,12 @@
         <div class="field"><label for="clsName">اسم الفصل *</label><input class="input" id="clsName" required></div>
         <div class="field"><label for="clsGrade">الصف الدراسي</label><input class="input" id="clsGrade" placeholder="مثال: الصف الثالث الإعدادي"></div>
         <div class="field"><label for="clsDesc">وصف مختصر</label><textarea class="textarea" id="clsDesc" style="min-height:80px"></textarea></div>
+        <div class="field">
+          <label for="clsFree" style="display:flex;gap:.5rem;align-items:center">
+            <input type="checkbox" id="clsFree">
+            <span>فصل مجاني (الطالب يدخل بالرمز ويفتح المحتوى من غير اشتراك)</span>
+          </label>
+        </div>
         <p class="formerror" id="classError" hidden></p>
         <div class="modal__foot">
           <button class="btn btn--ghost" type="button" data-close="classModal">إلغاء</button>
@@ -486,6 +492,6 @@
   </div>
 
   <div class="toasts" id="toasts"></div>
-  <script type="module" src="../assets/js/pages/teacher.js"></script>
+  <script type="module" src="../assets/js/pages/teacher.js?v=20261219-1055"></script>
 </body>
 </html>
