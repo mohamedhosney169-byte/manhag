@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl" data-theme="light">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>لوحة ولي الأمر — منهاج</title>
   <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -19,35 +19,39 @@
     })();
   </script>
 </head>
-<body>
+<body class="parent-dashboard">
   <div class="app">
     <aside class="sidebar" id="sidebar"></aside>
     <div class="app__main">
       <header class="topbar" id="topbar"></header>
       <main class="page">
-        <div class="page__head">
+        <div class="page__head parent-nav-target" id="parentOverview" tabindex="-1">
           <h1>لوحة ولي الأمر</h1>
           <p class="muted">اربط حسابك بابنك وتابع درجاته وواجباته</p>
         </div>
 
         <div class="grid grid--2">
-          <section class="card">
+          <section class="card parent-nav-target" id="parentLink" tabindex="-1">
             <div class="card__head">
               <div><h3>ربط طالب</h3><p class="muted small">اكتب اسم المستخدم أو بريد ابنك، وبعدها هو يوافق على الربط.</p></div>
             </div>
             <form id="linkForm" class="row" style="gap:.5rem;align-items:flex-start">
-              <input class="input grow" id="linkIdentifier" placeholder="student.name أو student@example.com" dir="ltr" required>
+              <input class="input grow" id="linkIdentifier" aria-label="اسم مستخدم الطالب أو بريده الإلكتروني" placeholder="student.name أو student@example.com" dir="ltr" required>
               <button class="btn btn--primary" type="submit" id="linkBtn">إرسال طلب</button>
             </form>
             <p class="formerror" id="linkError" hidden style="margin-top:.6rem"></p>
           </section>
 
-          <section class="card">
+          <section class="card parent-nav-target" id="parentChildren" tabindex="-1">
             <div class="card__head"><div><h3>الأبناء المرتبطون</h3><p class="muted small">اختر طالب لعرض تفاصيله</p></div></div>
             <div id="childrenList"></div>
           </section>
         </div>
 
+        <div id="parentFollow" class="parent-nav-target" tabindex="-1">
+        <div class="card" id="parentFollowHint" hidden>
+          <div class="empty"><strong>اختار ابنك للمتابعة</strong><p>لو لسه مفيش طالب مرتبط، ابعت طلب ربط الأول.</p><button type="button" class="btn btn--ghost btn--sm" id="parentGoChildren">عرض أبنائي</button></div>
+        </div>
         <section class="card" id="childCard" hidden style="margin-top:1rem">
           <div class="card__head">
             <div><h3 id="childName">—</h3><p class="muted small" id="childMeta"></p></div>
@@ -66,6 +70,7 @@
             </div>
           </div>
         </section>
+        </div>
       </main>
     </div>
   </div>
