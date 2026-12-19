@@ -41,12 +41,14 @@ if (session) {
   async function loadSummary() {
     const box = ui.qs("#walletStats");
     let s;
+    ui.listState(box, { kind: "loading", title: "جاري تحميل الرصيد…" });
     try {
       s = await api.walletSummary();
     } catch (err) {
-      box.innerHTML = `<div class="card"><div class="empty">${ui.icon("chart")}<strong>تعذّر تحميل الرصيد</strong>${ui.esc(err.message || "")}</div></div>`;
+      ui.listState(box, { kind: "error", iconName: "chart", title: "تعذّر تحميل الرصيد", detail: err.message || "", retry: loadSummary });
       return;
     }
+    ui.listReady(box);
     renderSummary(s);
   }
 
@@ -154,12 +156,14 @@ if (session) {
   async function loadLedger() {
     const box = ui.qs("#ledgerList");
     let rows;
+    ui.listState(box, { kind: "loading", title: "جاري تحميل السجل…" });
     try {
       rows = await api.walletLedger(ledgerFilter);
     } catch (err) {
-      box.innerHTML = `<div class="empty">${ui.icon("chart")}<strong>تعذّر تحميل السجل</strong>${ui.esc(err.message || "")}</div>`;
+      ui.listState(box, { kind: "error", iconName: "chart", title: "تعذّر تحميل السجل", detail: err.message || "", retry: loadLedger });
       return;
     }
+    ui.listReady(box);
 
     if (!rows.length) {
       box.innerHTML = `<div class="empty">${ui.icon("chart")}<strong>مفيش حركات</strong>الحركات هتظهر هنا أول ما يحصل دفع أو تحويل.</div>`;

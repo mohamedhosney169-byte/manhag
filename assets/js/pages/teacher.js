@@ -236,12 +236,14 @@ if (session) {
   async function loadCommission() {
     const box = ui.qs("#commCard");
     if (!box) return;
+    ui.listState(box, { kind: "loading", title: "جاري تحميل المستحقات…" });
     try {
       commission = await api.teacherCommissionSummary();
     } catch (err) {
-      box.innerHTML = `<div class="card"><div class="empty">${ui.icon("chart")}<strong>تعذّر تحميل المستحقات</strong>${ui.esc(err.message || "")}</div></div>`;
+      ui.listState(box, { kind: "error", iconName: "chart", title: "تعذّر تحميل المستحقات", detail: err.message || "", retry: loadCommission });
       return;
     }
+    ui.listReady(box);
     renderCommission();
   }
 
@@ -374,12 +376,14 @@ if (session) {
   async function loadCourses() {
     const box = ui.qs("#coursesBox");
     if (!box) return;
+    ui.listState(box, { kind: "loading", title: "جاري تحميل الكورسات…" });
     try {
       myCourses = await api.teacherCourses();
     } catch (err) {
-      box.innerHTML = `<div class="card"><div class="empty">${ui.icon("book")}<strong>تعذّر تحميل الكورسات</strong>${ui.esc(err.message || "")}</div></div>`;
+      ui.listState(box, { kind: "error", iconName: "book", title: "تعذّر تحميل الكورسات", detail: err.message || "", retry: loadCourses });
       return;
     }
+    ui.listReady(box);
     renderCourses();
   }
 
@@ -620,12 +624,15 @@ if (session) {
   const kindText = (k) => (k === "session" ? "حصة" : "محتوى");
 
   async function loadSubs() {
+    const box = ui.qs("#subsBody");
+    ui.listState(box, { kind: "loading", title: "جاري تحميل الاشتراكات…", columns: 6 });
     try {
       board = await api.teacherSubscriptionBoard();
     } catch (err) {
-      ui.toast(err.message || "تعذّر تحميل الاشتراكات", "err");
+      ui.listState(box, { kind: "error", iconName: "chart", title: "تعذّر تحميل الاشتراكات", detail: err.message || "", retry: loadSubs, columns: 6 });
       return;
     }
+    ui.listReady(box);
     renderSubs();
     fillTeacherForm();
   }
@@ -742,12 +749,15 @@ if (session) {
 
   /* ------------------------------ طلبات الانضمام ------------------------------ */
   async function loadJoinRequests() {
+    const box = ui.qs("#joinPendingList");
+    ui.listState(box, { kind: "loading", title: "جاري تحميل طلبات الانضمام…" });
     try {
       joinRequests = await api.teacherJoinRequests(null);
     } catch (err) {
-      ui.toast(err.message || "تعذّر تحميل طلبات الانضمام", "err");
+      ui.listState(box, { kind: "error", iconName: "users", title: "تعذّر تحميل طلبات الانضمام", detail: err.message || "", retry: loadJoinRequests });
       return;
     }
+    ui.listReady(box);
     renderJoinRequests();
   }
 
@@ -845,7 +855,7 @@ if (session) {
           </div>
           ${l.content ? `<p class="small muted" style="margin:.5rem 0 0">${ui.esc(l.content.slice(0, 220))}${l.content.length > 220 ? "…" : ""}</p>` : ""}
           <div class="row" style="gap:.4rem;margin-top:.6rem;align-items:center">
-            <input class="input" type="file" data-file-for="${l.id}" style="max-width:240px">
+            <input class="input" type="file" aria-label="ملف الدرس: ${ui.esc(l.title)}" data-file-for="${l.id}" style="max-width:240px">
             <button class="btn btn--primary btn--sm" type="button" data-upload-material="${l.id}">رفع ملف للدرس</button>
             ${files.map((m) => `
               <span class="badge">
@@ -951,18 +961,42 @@ if (session) {
   /* ------------------------------ الحضور ------------------------------ */
   let attDate = new Date().toISOString().slice(0, 10);
   let attRows = [];
+  let attendanceRead = 0;
+  let attendanceKey = null;
 
   async function loadAttendance() {
     const list = ui.qs("#attendanceList");
     const rep = ui.qs("#attendanceReport");
-    if (!currentId) { list.innerHTML = '<p class="small muted">اختار فصل الأول.</p>'; return; }
-    ui.qs("#attendanceDate").value = attDate;
-    list.innerHTML = '<div class="skeleton" style="height:80px"></div>';
-    try {
-      const data = await api.classAttendance(currentId, attDate);
-      attRows = (data.students || []).map((r) => ({ ...r, status: r.status || "" }));
+    const classId = currentId, date = attDate;
+    const read = ++attendanceRead;
+    const save = ui.qs("#saveAttendance");
+    const valid = () => read === attendanceRead && classId === currentId && date === attDate;
+    attRows = [];
+    attendanceKey = null;
+    save.disabled = true;
+    if (!classId) {
+      ui.listState(list, { title: "اختار فصل الأول." });
+      rep.replaceChildren();
+      ui.listReady(rep);
+      return;
+    }
+    ui.qs("#attendanceDate").value = date;
+    ui.listState(list, { kind: "loading", title: "جاري تحميل الحضور…" });
+    ui.listState(rep, { kind: "loading", title: "جاري تحميل تقرير الحضور…" });
+    const [rows, reportResult] = await Promise.allSettled([api.classAttendance(classId, date), api.attendanceReport(classId)]);
+    if (!valid()) return;
+    if (rows.status === "fulfilled") {
+      ui.listReady(list);
+      attRows = (rows.value.students || []).map((r) => ({ ...r, status: r.status || "" }));
+      attendanceKey = `${classId}:${date}`;
+      save.disabled = save.classList.contains("is-busy") || !attRows.length;
       renderAttendance();
-      const report = await api.attendanceReport(currentId);
+    } else {
+      ui.listState(list, { kind: "error", title: "تعذّر تحميل الحضور", retry: loadAttendance });
+    }
+    if (reportResult.status === "fulfilled") {
+      const report = reportResult.value;
+      ui.listReady(rep);
       rep.innerHTML = report.length
         ? `<div class="table-wrap"><table class="table">
             <thead><tr><th>الطالب</th><th>حاضر</th><th>متأخر</th><th>غائب</th><th>النسبة</th></tr></thead>
@@ -971,8 +1005,8 @@ if (session) {
               <td data-label="النسبة">${r.percent === null ? "—" : `${r.percent}%`}</td></tr>`).join("")}</tbody>
           </table></div>`
         : '<p class="small muted">لسه مفيش تسجيل حضور.</p>';
-    } catch (err) {
-      list.innerHTML = `<p class="small muted">${ui.esc(err.message || "تعذّر تحميل الحضور")}</p>`;
+    } else {
+      ui.listState(rep, { kind: "error", title: "تعذّر تحميل تقرير الحضور", retry: loadAttendance });
     }
   }
 
@@ -986,9 +1020,9 @@ if (session) {
       <div class="row row--between" style="gap:.5rem;padding:.55rem 0;border-bottom:1px solid var(--line);flex-wrap:wrap">
         <strong class="small">${ui.esc(r.name)}</strong>
         <div class="row" style="gap:.3rem">
-          <button class="btn btn--sm ${r.status === "present" ? "btn--ok" : "btn--ghost"}" type="button" data-att="${i}" data-status="present">حاضر</button>
-          <button class="btn btn--sm ${r.status === "late" ? "btn--warn" : "btn--ghost"}" type="button" data-att="${i}" data-status="late">متأخر</button>
-          <button class="btn btn--sm ${r.status === "absent" ? "btn--danger" : "btn--ghost"}" type="button" data-att="${i}" data-status="absent">غائب</button>
+          <button class="btn btn--sm ${r.status === "present" ? "btn--ok" : "btn--ghost"}" type="button" data-att="${i}" data-status="present" aria-pressed="${r.status === "present"}" aria-label="حاضر: ${ui.esc(r.name)}">حاضر</button>
+          <button class="btn btn--sm ${r.status === "late" ? "btn--warn" : "btn--ghost"}" type="button" data-att="${i}" data-status="late" aria-pressed="${r.status === "late"}" aria-label="متأخر: ${ui.esc(r.name)}">متأخر</button>
+          <button class="btn btn--sm ${r.status === "absent" ? "btn--danger" : "btn--ghost"}" type="button" data-att="${i}" data-status="absent" aria-pressed="${r.status === "absent"}" aria-label="غائب: ${ui.esc(r.name)}">غائب</button>
         </div>
       </div>`).join("");
   }
@@ -1000,13 +1034,17 @@ if (session) {
   async function loadHomework() {
     const box = ui.qs("#homeworkList");
     if (!currentId) { box.innerHTML = '<p class="small muted">اختار فصل الأول.</p>'; return; }
-    box.innerHTML = '<div class="skeleton" style="height:80px"></div>';
+    ui.listState(box, { kind: "loading", title: "جاري تحميل الواجبات…" });
     try {
-      homework = await api.classAssignments(currentId);
+      const classId = currentId;
+      const rows = await api.classAssignments(classId);
+      if (classId !== currentId) return;
+      homework = rows;
     } catch (err) {
-      box.innerHTML = `<p class="small muted">${ui.esc(err.message || "تعذّر تحميل الواجبات")}</p>`;
+      ui.listState(box, { kind: "error", iconName: "book", title: "تعذّر تحميل الواجبات", detail: err.message || "", retry: loadHomework });
       return;
     }
+    ui.listReady(box);
     box.innerHTML = homework.length
       ? homework.map((a) => `
         <div class="card" style="margin-bottom:.6rem;box-shadow:none">
@@ -1197,7 +1235,7 @@ if (session) {
     currentId = e.target.value;
     localStorage.setItem(CLASS_KEY, currentId);
     const openTab = ui.qs(".tab[data-tab].is-active")?.dataset.tab;
-    if (["board", "games", "studio"].includes(openTab)) showTab(openTab);
+    if (["board", "games", "studio", "attendance", "homework"].includes(openTab)) showTab(openTab);
     renderClassSelect();
     await loadClassData();
     ui.toast("تم تبديل الفصل", "ok", 1500);
@@ -1406,7 +1444,7 @@ if (session) {
   /* ----- الحصص ----- */
   ui.qs("#saveAttendance").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
-    if (!currentId) return;
+    if (!currentId || attendanceKey !== `${currentId}:${attDate}`) return;
     const rows = attRows.filter((r) => r.status).map((r) => ({ studentId: r.studentId, status: r.status }));
     if (!rows.length) { ui.toast("حدد حالة طالب واحد على الأقل", "err"); return; }
     ui.setBusy(btn, true, "بيتحفظ…");
@@ -1418,6 +1456,7 @@ if (session) {
       ui.toast(err.message || "تعذّر حفظ الحضور", "err");
     }
     ui.setBusy(btn, false);
+    btn.disabled = attendanceKey !== `${currentId}:${attDate}` || !attRows.length;
   });
 
   ui.qs("#attendanceDate").addEventListener("change", (e) => {
@@ -1891,8 +1930,10 @@ if (session) {
     const attBtn = t.closest("[data-att]");
     if (attBtn) {
       const i = Number(attBtn.dataset.att);
-      if (attRows[i]) attRows[i].status = attBtn.dataset.status;
+      const status = attBtn.dataset.status;
+      if (attRows[i]) attRows[i].status = status;
       renderAttendance();
+      ui.qs(`[data-att="${i}"][data-status="${status}"]`)?.focus({ preventScroll: true });
       return;
     }
 

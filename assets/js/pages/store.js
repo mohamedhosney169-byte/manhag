@@ -27,12 +27,14 @@ if (session) {
 
   async function load() {
     const box = ui.qs("#storeGrid");
+    ui.listState(box, { kind: "loading", title: "جاري تحميل المتجر…" });
     try {
       courses = await api.storeCourses();
     } catch (err) {
-      box.innerHTML = `<div class="card"><div class="empty">${ui.icon("book")}<strong>تعذّر تحميل المتجر</strong>${ui.esc(err.message || "")}</div></div>`;
+      ui.listState(box, { kind: "error", iconName: "book", title: "تعذّر تحميل المتجر", detail: err.message || "", retry: load });
       return;
     }
+    ui.listReady(box);
 
     if (!courses.length) {
       box.innerHTML = `<div class="card"><div class="empty">${ui.icon("book")}<strong>مفيش كورسات منشورة لسه</strong>لما معلم ينشر كورس هيظهر هنا.</div></div>`;
@@ -40,16 +42,16 @@ if (session) {
     }
 
     box.innerHTML = `<div class="grid grid--3">${courses.map((c) => `
-      <div class="card linkcard" data-course="${ui.esc(c.id)}" style="cursor:pointer">
-        <div class="linkcard__icon">${ui.icon("book")}</div>
+      <button type="button" class="card linkcard store-course" data-course="${ui.esc(c.id)}">
+        <span class="linkcard__icon">${ui.icon("book")}</span>
         <strong>${ui.esc(c.title)}</strong>
         <span class="small muted">${ui.esc(c.teacherName)}${c.specialization ? ` · ${ui.esc(c.specialization)}` : ""}</span>
         <span class="small muted">${Number(c.lessonsCount || 0)} درس · ${Number(c.students || 0)} طالب</span>
-        <div class="row row--between" style="margin-top:.5rem">
+        <span class="row row--between">
           <span class="badge ${Number(c.price) > 0 ? "badge--pending" : "badge--active"}">${ui.priceLabel(c.price)}</span>
           ${c.enrolled ? '<span class="badge badge--active">مفتوح لك</span>' : ""}
-        </div>
-      </div>`).join("")}</div>`;
+        </span>
+      </button>`).join("")}</div>`;
     ui.hydrateIcons();
   }
 

@@ -125,12 +125,14 @@ if (session) {
 
   async function loadPayments() {
     const body = ui.qs("#paymentsBody");
+    ui.listState(body, { kind: "loading", title: "جاري تحميل المدفوعات…", columns: 7 });
     try {
       allPaymentsList = await api.allPayments();
     } catch (err) {
-      body.innerHTML = `<tr><td colspan="7"><div class="empty">${ui.icon("chart")}<strong>تعذّر تحميل المدفوعات</strong>${ui.esc(err.message || "")}</div></td></tr>`;
+      ui.listState(body, { kind: "error", iconName: "chart", title: "تعذّر تحميل المدفوعات", detail: err.message || "", retry: loadPayments, columns: 7 });
       return;
     }
+    ui.listReady(body);
     const pending = allPaymentsList.filter((p) => p.status === "submitted");
     const badge = ui.qs("#payCount");
     if (badge) badge.textContent = String(pending.length);

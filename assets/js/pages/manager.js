@@ -50,12 +50,14 @@ if (session) {
     const pendingBox = ui.qs("#wdPending");
     const historyBox = ui.qs("#wdHistory");
     let board;
+    [pendingBox, historyBox].forEach((el) => ui.listState(el, { kind: "loading", title: "جاري تحميل طلبات السحب…" }));
     try {
       board = await api.managerWithdrawalsBoard();
     } catch (err) {
-      pendingBox.innerHTML = `<div class="empty">${ui.icon("chart")}<strong>تعذّر التحميل</strong>${ui.esc(err.message || "")}</div>`;
+      [pendingBox, historyBox].forEach((el) => ui.listState(el, { kind: "error", iconName: "chart", title: "تعذّر تحميل طلبات السحب", detail: err.message || "", retry: loadWithdrawals }));
       return;
     }
+    [pendingBox, historyBox].forEach(ui.listReady);
     const pending = board.pending || [];
     const badge = ui.qs("#wdCount");
     if (badge) { badge.hidden = !pending.length; badge.textContent = String(pending.length); }
@@ -92,12 +94,14 @@ if (session) {
     const pendingBox = ui.qs("#coursePending");
     const listBox = ui.qs("#courseList");
     let board;
+    [pendingBox, listBox].forEach((el) => ui.listState(el, { kind: "loading", title: "جاري تحميل الكورسات…" }));
     try {
       board = await api.managerCoursesBoard();
     } catch (err) {
-      pendingBox.innerHTML = `<div class="empty">${ui.icon("book")}<strong>تعذّر التحميل</strong>${ui.esc(err.message || "")}</div>`;
+      [pendingBox, listBox].forEach((el) => ui.listState(el, { kind: "error", iconName: "book", title: "تعذّر تحميل الكورسات", detail: err.message || "", retry: loadCoursesBoard }));
       return;
     }
+    [pendingBox, listBox].forEach(ui.listReady);
     const pending = board.pending || [];
     const badge = ui.qs("#courseCount");
     if (badge) { badge.hidden = !pending.length; badge.textContent = String(pending.length); }
@@ -160,12 +164,15 @@ if (session) {
   const money = (n) => `${Number(n || 0).toLocaleString("en-US")} جنيه`;
 
   async function loadCommissionBoard() {
+    const payments = ui.qs("#platPayments");
+    [payments].forEach((el) => ui.listState(el, { kind: "loading", title: "جاري تحميل الدفعات…" }));
     try {
       commBoard = await api.managerCommissionBoard();
     } catch (err) {
-      ui.qs("#platPayments").innerHTML = `<div class="empty">${ui.icon("chart")}<strong>تعذّر تحميل الدفعات</strong>${ui.esc(err.message || "")}</div>`;
+      [payments].forEach((el) => ui.listState(el, { kind: "error", iconName: "chart", title: "تعذّر تحميل الدفعات", detail: err.message || "", retry: loadCommissionBoard }));
       return;
     }
+    [payments].forEach(ui.listReady);
     renderCommissionBoard();
   }
 
@@ -584,19 +591,16 @@ if (session) {
   function loadDirectory(kind) {
     const people = kind === "users";
     const region = people ? body : requestsList;
-    const wrap = (html) => people ? `<tr><td colspan="5">${html}</td></tr>` : html;
+    const columns = people ? 5 : undefined;
     const subject = people ? "المستخدمين" : "الطلبات";
     let active = true;
     if (people) { unsubUsers?.(); usersReady = false; }
     else unsubRequests?.();
-    region.setAttribute("aria-busy", "true");
-    region.innerHTML = wrap(`<div class="empty" role="status"><div class="skeleton" aria-hidden="true"></div><p>جاري تحميل ${subject}…</p></div>`);
+    ui.listState(region, { kind: "loading", title: `جاري تحميل ${subject}…`, columns });
     const onError = () => {
       if (!active) return;
       if (people) usersReady = false;
-      region.setAttribute("aria-busy", "false");
-      region.innerHTML = wrap(`<div class="empty"><div role="status">${ui.icon("info")}<strong>تعذّر تحميل ${subject}</strong></div><button type="button" class="btn btn--ghost btn--sm" data-manager-retry>إعادة المحاولة</button></div>`);
-      region.querySelector("[data-manager-retry]").addEventListener("click", () => loadDirectory(kind));
+      ui.listState(region, { kind: "error", title: `تعذّر تحميل ${subject}`, retry: () => loadDirectory(kind), columns });
     };
     const onData = (list) => {
       if (!active) return;

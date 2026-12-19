@@ -17,7 +17,14 @@ if (session) {
   let selectedId = null;
 
   async function loadChildren() {
-    children = await api.myChildren();
+    const box = ui.qs("#childrenList");
+    ui.listState(box, { kind: "loading", title: "جاري تحميل الأبناء…" });
+    try { children = await api.myChildren(); }
+    catch (err) {
+      ui.listState(box, { kind: "error", title: "تعذّر تحميل الأبناء", detail: err.message || "", retry: loadChildren });
+      return;
+    }
+    ui.listReady(box);
     renderChildren();
   }
 
@@ -52,9 +59,14 @@ if (session) {
   }
 
   async function loadChildData() {
-    if (!selectedId) return;
+    const studentId = selectedId;
+    if (!studentId) return;
+    const panels = [ui.qs("#childExams"), ui.qs("#childAssignments"), ui.qs("#childAttendance")];
+    panels.forEach((el) => ui.listState(el, { kind: "loading", title: "جاري تحميل بيانات الطالب…" }));
     try {
-      const data = await api.childProgress(selectedId);
+      const data = await api.childProgress(studentId);
+      if (studentId !== selectedId) return;
+      panels.slice(0, 2).forEach(ui.listReady);
       ui.qs("#childExams").innerHTML = data.exams.length
         ? data.exams.map((e) => `
             <div class="row row--between" style="border-bottom:1px solid var(--line);padding:.4rem 0">
@@ -72,7 +84,9 @@ if (session) {
         : `<p class="small muted">مفيش تسليمات بعد.</p>`;
 
       try {
-        const att = await api.studentAttendance(selectedId);
+        const att = await api.studentAttendance(studentId);
+        if (studentId !== selectedId) return;
+        ui.listReady(panels[2]);
         const sm = att && att.summary;
         ui.qs("#childAttendance").innerHTML = sm && sm.total
           ? `<div class="row row--between" style="padding:.3rem 0">
@@ -81,10 +95,10 @@ if (session) {
              </div>`
           : `<p class="small muted">مفيش سجل حضور لسه.</p>`;
       } catch (e) {
-        ui.qs("#childAttendance").innerHTML = `<p class="small muted">تعذّر تحميل الحضور</p>`;
+        if (studentId === selectedId) ui.listState(panels[2], { kind: "error", title: "تعذّر تحميل الحضور", retry: loadChildData });
       }
     } catch (err) {
-      ui.toast(err.message || "تعذّر تحميل بيانات الطالب", "err");
+      if (studentId === selectedId) panels.forEach((el) => ui.listState(el, { kind: "error", title: "تعذّر تحميل بيانات الطالب", retry: loadChildData }));
     }
   }
 

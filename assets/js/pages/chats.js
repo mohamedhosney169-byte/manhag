@@ -46,13 +46,15 @@ function roleLabel(role) {
   return { teacher: "معلم", student: "طالب", manager: "إدارة", parent: "ولي أمر" }[role] || role || "";
 }
 
+let threadsReady = false;
 function renderThreads() {
+  if (!threadsReady) return;
   const box = ui.qs("#threadsList");
   const cnt = ui.qs("#cntThreads");
   if (cnt) cnt.textContent = threads.length;
   const list = threads.filter((t) => !search || String(t.otherName || "").toLowerCase().includes(search));
   if (!list.length) {
-    box.innerHTML = `<div class="card"><div class="empty">${ui.icon("chat")}<strong>مفيش محادثات</strong>ابدأ محادثة من الأصدقاء، أو من ملف المعلم لو اشتراكك ساري.</div></div>`;
+    ui.listState(box, { iconName: "chat", title: search ? "مفيش نتائج للبحث" : "مفيش محادثات", detail: search ? "جرّب اسم تاني." : "ابدأ محادثة من الأصدقاء، أو من ملف المعلم لو اشتراكك ساري." });
     return;
   }
   box.innerHTML = list.map(threadRow).join("");
@@ -115,22 +117,28 @@ function renderFriends() {
 
 /* ------------------------------ التحميل ------------------------------ */
 async function loadThreads() {
-  try {
-    threads = await api.myThreads();
-  } catch (err) {
-    threads = [];
-    ui.qs("#threadsList").innerHTML = `<div class="card"><div class="empty">${ui.icon("chat")}<strong>تعذّر تحميل المحادثات</strong>${ui.esc(err.message || "")}</div></div>`;
+  const box = ui.qs("#threadsList");
+  threadsReady = false;
+  ui.listState(box, { kind: "loading", title: "جاري تحميل المحادثات…" });
+  try { threads = await api.myThreads(); }
+  catch (err) {
+    ui.listState(box, { kind: "error", iconName: "chat", title: "تعذّر تحميل المحادثات", detail: err.message || "", retry: loadThreads });
     return;
   }
+  threadsReady = true;
+  ui.listReady(box);
   renderThreads();
 }
 
 async function loadFriends() {
-  try {
-    friends = await api.myFriends();
-  } catch (err) {
-    friends = { friends: [], incoming: [], outgoing: [] };
+  const box = ui.qs("#friendsList");
+  ui.listState(box, { kind: "loading", title: "جاري تحميل الأصدقاء…" });
+  try { friends = await api.myFriends(); }
+  catch (err) {
+    ui.listState(box, { kind: "error", iconName: "friends", title: "تعذّر تحميل الأصدقاء", detail: err.message || "", retry: loadFriends });
+    return;
   }
+  ui.listReady(box);
   renderFriends();
 }
 

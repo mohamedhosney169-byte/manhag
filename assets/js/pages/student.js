@@ -143,13 +143,14 @@ if (session) {
   /* ----- المعلمين وطلبات الانضمام ----- */
   async function loadTeachers() {
     const box = ui.qs("#teachersList");
-    box.innerHTML = '<div class="card"><div class="empty"><strong>بيتم التحميل…</strong></div></div>';
+    ui.listState(box, { kind: "loading", title: "جاري تحميل قائمة المعلمين…" });
     try {
       teachers = await loadTeacherDirectory();
     } catch (err) {
-      box.innerHTML = `<div class="card"><div class="empty">${ui.icon("users")}<strong>تعذّر تحميل قايمة المعلمين</strong>${ui.esc(err.message || "")}</div></div>`;
+      ui.listState(box, { kind: "error", iconName: "users", title: "تعذّر تحميل قائمة المعلمين", detail: err.message || "", retry: loadTeachers });
       return;
     }
+    ui.listReady(box);
     renderTeachers();
   }
 
@@ -192,7 +193,7 @@ if (session) {
 
   async function loadSubs() {
     const box = ui.qs("#subsList");
-    box.innerHTML = '<div class="card"><div class="empty"><strong>بيتم التحميل…</strong></div></div>';
+    ui.listState(box, { kind: "loading", title: "جاري تحميل الاشتراكات…" });
     try {
       const [mySubs, mem] = await Promise.all([
         api.mySubscriptions(),
@@ -201,9 +202,10 @@ if (session) {
       subs = mySubs || [];
       memberships = mem || { member: [], requests: [] };
     } catch (err) {
-      box.innerHTML = `<div class="card"><div class="empty">${ui.icon("chart")}<strong>تعذّر تحميل الاشتراكات</strong>${ui.esc(err.message || "")}</div></div>`;
+      ui.listState(box, { kind: "error", iconName: "chart", title: "تعذّر تحميل الاشتراكات", detail: err.message || "", retry: loadSubs });
       return;
     }
+    ui.listReady(box);
     renderSubs();
   }
 
