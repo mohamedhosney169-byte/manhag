@@ -903,14 +903,23 @@ if (session) {
   }
 
   /* ------------------------------ الألعاب ------------------------------ */
+  // Each class gets a separate mount point, so a late response cannot repaint a different class.
+  function classMount(host, previous, mount) {
+    if (previous?.id === currentId && previous.node.isConnected) return previous;
+    previous?.view.destroy?.();
+    const node = document.createElement("div");
+    host.replaceChildren(node);
+    return { id: currentId, node, view: mount(node) };
+  }
+
   let games = null;
 
   async function loadGames() {
     const host = ui.qs("#gamesHost");
     if (!host) return;
     if (!currentId) { host.innerHTML = '<p class="small muted">اختار فصل الأول.</p>'; return; }
-    if (!games) games = mountGames(host, { api, classId: currentId, canEdit: true });
-    else await games.refresh();
+    if (games?.id === currentId && games.node.isConnected) await games.view.refresh();
+    else games = classMount(host, games, (node) => mountGames(node, { api, classId: currentId, canEdit: true }));
   }
 
   /* ------------------------------ الاستوديو ------------------------------ */
@@ -920,8 +929,8 @@ if (session) {
     const host = ui.qs("#studioHost");
     if (!host) return;
     if (!currentId) { host.innerHTML = '<p class="small muted">اختار فصل الأول.</p>'; return; }
-    if (!studio) studio = mountStudio(host, { api, classId: currentId, canEdit: true });
-    else await studio.refresh();
+    if (studio?.id === currentId && studio.node.isConnected) await studio.view.refresh();
+    else studio = classMount(host, studio, (node) => mountStudio(node, { api, classId: currentId, canEdit: true }));
   }
 
   /* ------------------------------ السبورة ------------------------------ */
@@ -931,10 +940,12 @@ if (session) {
     const host = ui.qs("#boardHost");
     if (!host) return;
     if (!currentId) { host.innerHTML = '<p class="small muted">اختار فصل الأول.</p>'; return; }
-    if (!whiteboard) {
-      whiteboard = mountWhiteboard(host, { api, classId: currentId, canEdit: true, onStatus: (m) => ui.toast(m, "info", 2500) });
+    whiteboard = classMount(host, whiteboard, (node) => mountWhiteboard(node, { api, classId: currentId, canEdit: true, onStatus: (m) => ui.toast(m, "info", 2500) }));
+    const mount = whiteboard;
+    if (mount.view.isDirty()) return;
+    try { await mount.view.refresh(); } catch (err) {
+      if (mount.node.isConnected) ui.toast(err.message || "تعذّر تحميل السبورة", "err");
     }
-    try { await whiteboard.refresh(); } catch (e) { ui.toast(e.message || "تعذّر تحميل السبورة", "err"); }
   }
 
   /* ------------------------------ الحضور ------------------------------ */
@@ -1179,8 +1190,14 @@ if (session) {
   ui.qsa(".tab").forEach((t) => t.addEventListener("click", () => showTab(t.dataset.tab)));
 
   ui.qs("#classSelect").addEventListener("change", async (e) => {
+    if (whiteboard?.id === currentId && whiteboard?.view.isDirty() && !confirm("فيه تغييرات مش محفوظة في السبورة. تبدّل الفصل وتسيبها؟")) {
+      e.target.value = currentId;
+      return;
+    }
     currentId = e.target.value;
     localStorage.setItem(CLASS_KEY, currentId);
+    const openTab = ui.qs(".tab[data-tab].is-active")?.dataset.tab;
+    if (["board", "games", "studio"].includes(openTab)) showTab(openTab);
     renderClassSelect();
     await loadClassData();
     ui.toast("تم تبديل الفصل", "ok", 1500);

@@ -38,14 +38,23 @@ if (session) {
     if (!lab) lab = mountLabs(host);
   }
 
+  // Each class gets a separate mount point, so a late response cannot repaint a different class.
+  function classMount(host, previous, mount) {
+    if (previous?.id === currentId && previous.node.isConnected) return previous;
+    previous?.view.destroy?.();
+    const node = document.createElement("div");
+    host.replaceChildren(node);
+    return { id: currentId, node, view: mount(node) };
+  }
+
   let games = null;
 
   async function loadGames() {
     const host = ui.qs("#gamesHost");
     if (!host) return;
     if (!currentId) { host.innerHTML = '<p class="small muted">اختار فصل الأول.</p>'; return; }
-    if (!games) games = mountGames(host, { api, classId: currentId, canEdit: false });
-    else await games.refresh();
+    if (games?.id === currentId && games.node.isConnected) await games.view.refresh();
+    else games = classMount(host, games, (node) => mountGames(node, { api, classId: currentId, canEdit: false }));
   }
 
   let decks = null;
@@ -54,8 +63,8 @@ if (session) {
     const host = ui.qs("#decksHost");
     if (!host) return;
     if (!currentId) { host.innerHTML = '<p class="small muted">اختار فصل الأول.</p>'; return; }
-    if (!decks) decks = mountStudio(host, { api, classId: currentId, canEdit: false });
-    else await decks.refresh();
+    if (decks?.id === currentId && decks.node.isConnected) await decks.view.refresh();
+    else decks = classMount(host, decks, (node) => mountStudio(node, { api, classId: currentId, canEdit: false }));
   }
 
   let whiteboard = null;
@@ -64,10 +73,12 @@ if (session) {
     const host = ui.qs("#boardHost");
     if (!host) return;
     if (!currentId) { host.innerHTML = '<p class="small muted">اختار فصل الأول.</p>'; return; }
-    if (!whiteboard) {
-      whiteboard = mountWhiteboard(host, { api, classId: currentId, canEdit: false, onStatus: () => {} });
+    whiteboard = classMount(host, whiteboard, (node) => mountWhiteboard(node, { api, classId: currentId, canEdit: false, onStatus: () => {} }));
+    const mount = whiteboard;
+    if (mount.view.isDirty()) return;
+    try { await mount.view.refresh(); } catch (err) {
+      if (mount.node.isConnected) ui.toast(err.message || "تعذّر تحميل السبورة", "err");
     }
-    try { await board.refresh(); } catch (e) { host.innerHTML = `<p class="small muted">${ui.esc(e.message || "تعذّر تحميل السبورة")}</p>`; }
   }
 
   function showTab(name) {
@@ -575,6 +586,8 @@ if (session) {
   ui.qs("#classSelect").addEventListener("change", async (e) => {
     currentId = e.target.value;
     localStorage.setItem(CLASS_KEY, currentId);
+    const openTab = ui.qs(".tab[data-tab].is-active")?.dataset.tab;
+    if (["board", "games", "decks"].includes(openTab)) showTab(openTab);
     const c = cur();
     ui.qs("#classMeta").textContent = c ? `المعلم: ${c.teacherName || "—"}` : "";
     await loadClass();
