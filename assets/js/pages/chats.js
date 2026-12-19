@@ -2,15 +2,18 @@
    chats.js — صفحة المحادثات: قايمة المحادثات + الأصدقاء
    ========================================================================== */
 
-import { api } from "../backend.js";
-import * as ui from "../ui.js";
-import { requireSession } from "../guard.js";
+import { api } from "../backend.js?v=20261219-1055";
+import * as ui from "../ui.js?v=20261219-1055";
+import { requireSession } from "../guard.js?v=20261219-1055";
 
 const session = await requireSession();
 if (!session) throw new Error("no session");
 
 let threads = [];
 let friends = { friends: [], incoming: [], outgoing: [] };
+let teachers = [];
+let teacherQuery = "";
+const isTeacher = session.profile?.role === "teacher";
 let search = "";
 let unsubscribe = null;
 
@@ -130,7 +133,51 @@ async function loadThreads() {
   renderThreads();
 }
 
+/* --------------------- v14: قايمة المعلمين (للمعلم) --------------------- */
+function teacherRow(t) {
+  return `
+    <div class="card" style="margin-bottom:.6rem">
+      <div class="row row--between" style="gap:.6rem;align-items:center;flex-wrap:wrap">
+        <div style="min-width:0">
+          <strong>${ui.esc(t.name)}</strong>
+          <span class="tiny muted" style="margin-inline-start:.4rem">@${ui.esc(t.username || "")}</span>
+          <div class="tiny muted">${ui.esc(t.specialization || t.headline || "معلم")}</div>
+        </div>
+        <a class="btn btn--primary btn--sm" href="chat.html?with=${encodeURIComponent(t.id)}">محادثة</a>
+      </div>
+    </div>`;
+}
+
+function renderTeachers() {
+  const box = ui.qs("#friendsList");
+  const cnt = ui.qs("#cntFriends");
+  if (cnt) cnt.textContent = teachers.length;
+  const q = teacherQuery.toLowerCase();
+  const list = teachers.filter((t) => !q
+    || String(t.name || "").toLowerCase().includes(q)
+    || String(t.username || "").toLowerCase().includes(q)
+    || String(t.specialization || "").toLowerCase().includes(q));
+  if (!list.length) {
+    ui.listState(box, { iconName: "friends", title: q ? "مفيش معلمين بالاسم ده" : "مفيش معلمين تانيين لسه", detail: q ? "جرّب اسم تاني." : "أول ما ينضم معلمين تانيين هيظهروا هنا." });
+    return;
+  }
+  box.innerHTML = list.map(teacherRow).join("");
+}
+
+async function loadTeachers() {
+  const box = ui.qs("#friendsList");
+  ui.listState(box, { kind: "loading", title: "جاري تحميل المعلمين…" });
+  try { teachers = await api.listPlatformTeachers(); }
+  catch (err) {
+    ui.listState(box, { kind: "error", iconName: "friends", title: "تعذّر تحميل قايمة المعلمين", detail: err.message || "", retry: loadTeachers });
+    return;
+  }
+  ui.listReady(box);
+  renderTeachers();
+}
+
 async function loadFriends() {
+  if (isTeacher) return loadTeachers();
   const box = ui.qs("#friendsList");
   ui.listState(box, { kind: "loading", title: "جاري تحميل الأصدقاء…" });
   try { friends = await api.myFriends(); }
@@ -160,6 +207,17 @@ ui.qs("#threadSearch").addEventListener("input", (e) => {
 ui.qs("#newChatBtn").addEventListener("click", async () => {
   await loadFriends();
   const list = ui.qs("#newChatList");
+  if (isTeacher) {
+    const q = teacherQuery.toLowerCase();
+    const ts = teachers.filter((t) => !q || String(t.name || "").toLowerCase().includes(q)
+      || String(t.username || "").toLowerCase().includes(q));
+    list.innerHTML = ts.length
+      ? ts.map((t) => `<a class="card" style="display:block;margin-bottom:.5rem" href="chat.html?with=${encodeURIComponent(t.id)}">
+          <strong>${ui.esc(t.name)}</strong> <span class="tiny muted">${ui.esc(t.specialization || "")}</span></a>`).join("")
+      : `<div class="empty">${ui.icon("friends")}<strong>مفيش معلمين</strong>مفيش معلمين تانيين على المنصة لسه.</div>`;
+    ui.qs("#newChatModal").hidden = false;
+    return;
+  }
   const fs = friends.friends || [];
   list.innerHTML = fs.length
     ? fs.map((f) => `<a class="card" style="display:block;margin-bottom:.5rem" href="chat.html?with=${encodeURIComponent(f.userId)}">
@@ -208,6 +266,26 @@ document.addEventListener("click", async (e) => {
 });
 
 /* ------------------------------ التشغيل ------------------------------ */
+if (isTeacher) {
+  const tab = ui.qs('.tab[data-tab="friends"]');
+  if (tab) tab.innerHTML = 'المعلمين <span class="count" id="cntFriends">0</span>';
+  const card = ui.qs("#friendCard");
+  if (card) {
+    card.innerHTML = `
+      <div class="card__head">
+        <div><h3>معلمين المنصة</h3><p class="muted small">اختار معلم وابدأ محادثة معاه على طول — من غير طلبات صداقة.</p></div>
+      </div>
+      <div class="field" style="margin:0">
+        <label for="teacherQuery">بحث بالاسم أو التخصص</label>
+        <input class="input" id="teacherQuery" placeholder="مثال: رياضيات أو أ. أحمد">
+      </div>`;
+    const q = ui.qs("#teacherQuery");
+    if (q) q.addEventListener("input", (e) => { teacherQuery = e.target.value.trim(); renderTeachers(); });
+  }
+  const modal = ui.qs("#newChatTitle");
+  if (modal) modal.textContent = "محادثة مع معلم";
+}
+
 if (location.hash === "#friends") showTab("friends");
 await Promise.all([loadThreads(), loadFriends()]);
 
