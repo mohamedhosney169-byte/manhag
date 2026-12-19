@@ -1,14 +1,14 @@
 /* لوحة الطالب */
-import { api } from "../backend.js";
-import { ROLES } from "../config.js";
-import { requireSession } from "../guard.js";
-import * as ui from "../ui.js";
-import { mountBottomNav } from "../bottomnav.js";
-import { teacherCardsHTML, loadTeacherDirectory, requestJoin } from "../teachers-section.js";
-import { mountWhiteboard } from "../whiteboard.js";
-import { mountStudio } from "../slides.js";
-import { mountGames } from "../games.js";
-import { mountLabs } from "../labs.js";
+import { api } from "../backend.js?v=20261219-1055";
+import { ROLES } from "../config.js?v=20261219-1055";
+import { requireSession } from "../guard.js?v=20261219-1055";
+import * as ui from "../ui.js?v=20261219-1055";
+import { mountBottomNav } from "../bottomnav.js?v=20261219-1055";
+import { teacherCardsHTML, loadTeacherDirectory, requestJoin } from "../teachers-section.js?v=20261219-1055";
+import { mountWhiteboard } from "../whiteboard.js?v=20261219-1055";
+import { mountStudio } from "../slides.js?v=20261219-1055";
+import { mountGames } from "../games.js?v=20261219-1055";
+import { mountLabs } from "../labs.js?v=20261219-1055";
 
 ui.initTheme();
 ui.applyAppName();
@@ -23,6 +23,7 @@ if (session) {
 
   const CLASS_KEY = "manhag_student_class";
   let classes = [];
+  let directory = [];
   let currentId = localStorage.getItem(CLASS_KEY) || null;
   let lessons = [], materials = [], assignments = [], exams = [], notifications = [];
   let teachers = [], subs = [];
@@ -95,7 +96,12 @@ if (session) {
   }
 
   async function loadClasses() {
-    classes = await api.studentClasses();
+    const [mine, dir] = await Promise.all([
+      api.studentClasses(),
+      api.classDirectory ? api.classDirectory().catch(() => []) : Promise.resolve([])
+    ]);
+    classes = mine;
+    directory = dir;
     if (!classes.find((c) => c.id === currentId)) currentId = classes[0]?.id || null;
     if (currentId) localStorage.setItem(CLASS_KEY, currentId);
     renderClasses();
@@ -333,23 +339,73 @@ if (session) {
     renderNotifications();
   }
 
-  /* ----- فصولي ----- */
+  /* ----- فصولي + فصول متاحة للاشتراك ----- */
+  const CODE_KEY = (id) => `manhag_class_code_${id}`;
+
+  function classBox(c, extra) {
+    const d = extra && extra.dir;
+    const closed = c.isActive === false || (d && d.isActive === false);
+    const count = d && d.membersCount;
+    return `<div class="card">
+      <div class="card__head">
+        <div><h3 style="margin-bottom:.15rem">${ui.esc(c.name)}</h3>
+        <p class="muted small" style="margin:0">${ui.esc(c.teacherName || "معلم")}${c.teacherSpecialization ? " · " + ui.esc(c.teacherSpecialization) : ""}</p></div>
+        <span class="badge ${closed ? "badge--suspended" : "badge--active"}">${closed ? "مغلق" : "مفتوح"}</span>
+      </div>
+      <p class="small muted">${ui.esc(c.description || "")}</p>
+      <p class="small muted">عدد الطلاب: ${count == null ? "—" : Number(count).toLocaleString("en-US")} · ${c.isFree === false ? "مدفوع" : "مجاني"}</p>
+      ${(extra && extra.html) || ""}
+    </div>`;
+  }
+
   function renderClasses() {
     const box = ui.qs("#classesGrid");
-    if (!classes.length) {
-      box.innerHTML = `<div class="card" style="grid-column:1/-1"><div class="empty">${ui.icon("book")}<strong>مشترك في فصول لسه</strong>افتح تبويب «المعلمين والفصول» وابعت طلب انضمام، أو اطلب من معلمك يضيفك بكود الفصل.</div></div>`;
-      return;
-    }
-    box.innerHTML = classes.map((c) => `
-      <div class="card">
-        <div class="card__head">
-          <div><h3 style="margin-bottom:.15rem">${ui.esc(c.name)}</h3>
-          <p class="muted small" style="margin:0">${ui.esc(c.teacherName || "معلم")}${c.teacherSpecialization ? " · " + ui.esc(c.teacherSpecialization) : ""}</p></div>
-          <span class="badge badge--student">${ui.esc(c.gradeLevel || "فصل")}</span>
+    if (!box) return;
+    const byId = new Map(directory.map((d) => [d.id, d]));
+    const mine = classes.map((c) => {
+      const d = byId.get(c.id);
+      const closed = c.isActive === false || (d && d.isActive === false);
+      const access = d ? d.hasAccess !== false : c.isFree !== false;
+      const note = closed ? "الفصل مغلق الآن" : (!access ? "محتاج تشترك الأول" : "");
+      const html = `
+        ${note ? `<p class="small" data-class-note>${note}</p>` : ""}
+        <div class="row" style="gap:.4rem;flex-wrap:wrap">
+          <button class="btn btn--primary btn--sm" type="button" data-open-class="${c.id}" ${closed ? "disabled" : ""}>فتح الفصل</button>
+          ${!access && !closed ? '<a class="btn btn--ghost btn--sm" href="student.html#subs">الاشتراك</a>' : ""}
+        </div>`;
+      return classBox(c, { dir: d, html });
+    }).join("");
+
+    const available = directory.filter((d) => !d.joined).map((d) => {
+      const saved = localStorage.getItem(CODE_KEY(d.id)) || "";
+      const html = `
+        <div class="row" style="gap:.4rem;flex-wrap:wrap;align-items:flex-end">
+          <label class="field" style="margin:0;flex:1 1 160px">
+            <span class="small muted">رمز الفصل</span>
+            <input type="text" inputmode="text" autocomplete="off" data-code-input="${d.id}" value="${ui.esc(saved)}" aria-label="رمز فصل ${ui.esc(d.name)}">
+          </label>
+          <button class="btn btn--primary btn--sm" type="button" data-join="${d.id}">دخول بالرمز</button>
         </div>
-        <p class="small muted">${ui.esc(c.description || "")}</p>
-        <button class="btn btn--primary btn--sm" type="button" data-open-class="${c.id}">فتح الفصل</button>
-      </div>`).join("");
+        <p class="small" data-join-msg="${d.id}" hidden role="status"></p>`;
+      return classBox({
+        id: d.id, name: d.name, teacherName: d.teacherName, description: "",
+        isFree: d.isFree, isActive: d.isActive
+      }, { dir: d, html });
+    }).join("");
+
+    box.innerHTML = `
+      <div class="grid" style="grid-column:1/-1;gap:1rem">
+        <section>
+          <h2 class="h3" style="margin:.2rem 0 .6rem">فصولي</h2>
+          ${classes.length ? `<div class="grid grid--2">${mine}</div>`
+            : '<div class="card"><div class="empty">' + ui.icon("book") + '<strong>مشترك في فصول لسه</strong>ابعت طلب انضمام من «المعلمين والفصول»، أو ادخل برمز الفصل من تحت.</div></div>'}
+        </section>
+        <section>
+          <h2 class="h3" style="margin:1.2rem 0 .6rem">فصول متاحة للاشتراك</h2>
+          ${directory.some((d) => !d.joined) ? `<div class="grid grid--2">${available}</div>`
+            : '<div class="card"><div class="empty">مفيش فصول متاحة دلوقتي.</div></div>'}
+        </section>
+      </div>`;
   }
 
   /* ----- الدروس ----- */
@@ -607,6 +663,36 @@ if (session) {
   ui.qsa(".modal").forEach((m) => m.addEventListener("click", (e) => { if (e.target === m) m.hidden = true; }));
 
   document.addEventListener("click", async (e) => {
+    const joinBtn = e.target.closest("[data-join]");
+    if (joinBtn) {
+      const id = joinBtn.dataset.join;
+      const input = ui.qs(`[data-code-input="${id}"]`);
+      const msg = ui.qs(`[data-join-msg="${id}"]`);
+      const code = (input && input.value || "").trim();
+      if (msg) { msg.hidden = true; msg.textContent = ""; }
+      joinBtn.disabled = true;
+      try {
+        const res = await api.joinClassByCode(code);
+        if (res && res.ok) {
+          localStorage.setItem(CODE_KEY(id), code);
+          await loadClasses();
+          if (!res.needs_subscription) {
+            currentId = id;
+            localStorage.setItem(CLASS_KEY, id);
+            location.hash = "lessons";
+          }
+          ui.toast("تم الانضمام للفصل");
+        } else {
+          if (msg) { msg.hidden = false; msg.textContent = (res && res.message) || "الرمز غلط"; }
+          if (res && res.message === "الرمز غلط") { if (input) input.focus(); }
+          if (res && res.needs_subscription) ui.toast("محتاج تشترك الأول");
+        }
+      } catch (err) {
+        if (msg) { msg.hidden = false; msg.textContent = (err && err.message) || "مش عارفين ننضم دلوقتي"; }
+      } finally { joinBtn.disabled = false; }
+      return;
+    }
+
     const open = e.target.closest("[data-open-class]");
     if (open) {
       currentId = open.dataset.openClass;
