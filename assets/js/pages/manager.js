@@ -16,6 +16,7 @@ if (session) {
   mountBottomNav("manager");
 
   let users = [];
+  let usersReady = false;
   let requests = [];
   let unsubUsers = null;
   let unsubRequests = null;
@@ -343,6 +344,7 @@ if (session) {
   }
 
   function renderUsers() {
+    if (!usersReady) return;
     const term = searchInput.value.trim().toLowerCase();
     const rf = roleFilter.value;
     const sf = statusFilter.value;
@@ -566,19 +568,41 @@ if (session) {
   });
 
   /* ------------------------------ التحديث الحي ------------------------------ */
-  try {
-    unsubUsers = api.watchUsers((list) => {
-      users = list.sort((a, b) => (a.profile?.fullName || "").localeCompare(b.profile?.fullName || "", "ar"));
-      renderUsers();
-    });
-    unsubRequests = api.watchRoleRequests((list) => {
-      requests = list;
-      renderRequests();
-    });
-  } catch (err) {
-    console.error(err);
-    ui.toast("تعذّر تحميل البيانات", "err");
+  function loadDirectory(kind) {
+    const people = kind === "users";
+    const region = people ? body : requestsList;
+    const wrap = (html) => people ? `<tr><td colspan="5">${html}</td></tr>` : html;
+    const subject = people ? "المستخدمين" : "الطلبات";
+    let active = true;
+    if (people) { unsubUsers?.(); usersReady = false; }
+    else unsubRequests?.();
+    region.setAttribute("aria-busy", "true");
+    region.innerHTML = wrap(`<div class="empty" role="status"><div class="skeleton" aria-hidden="true"></div><p>جاري تحميل ${subject}…</p></div>`);
+    const onError = () => {
+      if (!active) return;
+      if (people) usersReady = false;
+      region.setAttribute("aria-busy", "false");
+      region.innerHTML = wrap(`<div class="empty"><div role="status">${ui.icon("info")}<strong>تعذّر تحميل ${subject}</strong></div><button type="button" class="btn btn--ghost btn--sm" data-manager-retry>إعادة المحاولة</button></div>`);
+      region.querySelector("[data-manager-retry]").addEventListener("click", () => loadDirectory(kind));
+    };
+    const onData = (list) => {
+      if (!active) return;
+      region.setAttribute("aria-busy", "false");
+      if (people) {
+        usersReady = true;
+        users = [...list].sort((a, b) => (a.profile?.fullName || "").localeCompare(b.profile?.fullName || "", "ar"));
+        renderUsers();
+      } else { requests = list; renderRequests(); }
+    };
+    let stop;
+    try { stop = people ? api.watchUsers(onData, onError) : api.watchRoleRequests(onData, onError); }
+    catch { onError(); }
+    const dispose = () => { active = false; if (typeof stop === "function") stop(); };
+    if (people) unsubUsers = dispose;
+    else unsubRequests = dispose;
   }
+  loadDirectory("users");
+  loadDirectory("requests");
 
   /* عدّاد الدفعات المستنية في تاب الاشتراكات والعمولة */
   loadCommissionBoard().catch((err) => console.warn(err));
