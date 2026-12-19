@@ -3,6 +3,7 @@ import { api } from "../backend.js";
 import { ROLES } from "../config.js";
 import { requireSession } from "../guard.js";
 import * as ui from "../ui.js";
+import { mountWhiteboard } from "../whiteboard.js";
 
 ui.initTheme();
 ui.applyAppName();
@@ -51,7 +52,7 @@ if (session) {
 
   function showTab(name) {
     ui.qsa(".tab").forEach((t) => t.classList.toggle("is-active", t.dataset.tab === name));
-    ["classes", "students", "joins", "subs", "comm", "courses", "curriculum", "exams", "homework", "attendance", "sessions", "notifications", "chat"].forEach((k) => {
+    ["classes", "students", "joins", "subs", "comm", "courses", "curriculum", "exams", "homework", "attendance", "board", "sessions", "notifications", "chat"].forEach((k) => {
       const sec = ui.qs(`#tab-${k}`);
       if (sec) sec.hidden = k !== name;
     });
@@ -63,6 +64,7 @@ if (session) {
     if (name === "subs") loadSubs();
     if (name === "notifications") loadNotifications();
     if (name === "attendance") loadAttendance();
+    if (name === "board") loadBoard();
     if (name === "homework") loadHomework();
   }
 
@@ -875,6 +877,19 @@ if (session) {
           </ol>
         </details>
       </div>`).join("");
+  }
+
+  /* ------------------------------ السبورة ------------------------------ */
+  let whiteboard = null;
+
+  async function loadBoard() {
+    const host = ui.qs("#boardHost");
+    if (!host) return;
+    if (!currentId) { host.innerHTML = '<p class="small muted">اختار فصل الأول.</p>'; return; }
+    if (!whiteboard) {
+      whiteboard = mountWhiteboard(host, { api, classId: currentId, canEdit: true, onStatus: (m) => ui.toast(m, "info", 2500) });
+    }
+    try { await whiteboard.refresh(); } catch (e) { ui.toast(e.message || "تعذّر تحميل السبورة", "err"); }
   }
 
   /* ------------------------------ الحضور ------------------------------ */
