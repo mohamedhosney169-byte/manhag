@@ -881,7 +881,7 @@ textarea:focus-visible,
 /* الجداول على الموبايل: تتحرك أفقيًا بدل ما تتقطع */
 @media (max-width: 768px) {
   .table-wrap, .card table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  .table-wrap table { min-width: 560px; }
+  .table-wrap table:not(.table) { min-width: 560px; }
 }
 
 /* ------------------------------ المنيو السفلي ------------------------------ */
@@ -1010,3 +1010,20 @@ textarea:focus-visible,
 @media (prefers-reduced-motion: reduce) {
   .bnsheet__panel { animation: none; }
 }
+
+.skip-link {
+  position: fixed;
+  z-index: 100;
+  inset-block-start: var(--space-3);
+  inset-inline-start: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+}
+.skip-link:not(:focus) { clip-path: inset(50%); }
+main[tabindex="-1"] { scroll-margin-block-start: var(--nav-clearance); }
+
+.collection-state .skeleton { max-inline-size: 24rem; margin: 0 auto var(--space-3); }
+.collection-state p { margin: 0; }
+.store-course { text-align: start; cursor: pointer; flex-direction: column; }
