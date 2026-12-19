@@ -37,6 +37,7 @@ if (session) {
     if (!classes.find((c) => c.id === currentId)) currentId = classes[0]?.id || null;
     if (currentId) localStorage.setItem(CLASS_KEY, currentId);
     renderClasses();
+    loadMyAttendance();
     const sel = ui.qs("#classSelect");
     sel.innerHTML = classes.map((c) => `<option value="${c.id}">${ui.esc(c.name)}</option>`).join("");
     if (currentId) sel.value = currentId;
@@ -93,6 +94,35 @@ if (session) {
 
   function renderTeachers() {
     ui.qs("#teachersList").innerHTML = teacherCardsHTML(teachers);
+  }
+
+  /* ----- حضوري ----- */
+  async function loadMyAttendance() {
+    const box = ui.qs("#myAttendance");
+    if (!box) return;
+    let data = null;
+    try { data = await api.studentAttendance(); } catch (e) { data = null; }
+    const s = data && data.summary;
+    if (!s || !s.total) {
+      box.innerHTML = "";
+      return;
+    }
+    const pct = s.percent === null ? "—" : `${s.percent}%`;
+    const recent = (data.recent || []).slice(0, 5);
+    box.innerHTML = `
+      <div class="card">
+        <div class="card__head">
+          <div><h3>حضوري</h3><p class="muted small">حاضر ${s.present} · متأخر ${s.late} · غائب ${s.absent}</p></div>
+          <span class="badge ${Number(s.percent) >= 75 ? "badge--active" : "badge--pending"}">نسبة الحضور ${pct}</span>
+        </div>
+        <div style="padding:0 1rem 1rem">
+          ${recent.map((r) => `<div class="row row--between" style="border-bottom:1px solid var(--line);padding:.35rem 0">
+            <span class="small">${ui.esc(r.className || "")} · ${ui.fmtDate(r.at)}</span>
+            <span class="badge ${r.status === "present" ? "badge--active" : r.status === "late" ? "badge--pending" : "badge--suspended"}">
+              ${r.status === "present" ? "حاضر" : r.status === "late" ? "متأخر" : "غائب"}</span>
+          </div>`).join("")}
+        </div>
+      </div>`;
   }
 
   /* ----- اشتراكاتي ----- */
