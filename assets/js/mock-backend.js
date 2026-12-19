@@ -496,7 +496,7 @@ export function createMockBackend() {
       return db.subscriptions[id];
     },
 
-    async cancelSubscription(id) {
+    async cancelPlatformSubscription(id) {
       const db = readDB();
       if (!db.subscriptions?.[id]) throw fail("auth/user-not-found");
       db.subscriptions[id].status = "cancelled";
@@ -512,7 +512,7 @@ export function createMockBackend() {
     async listLessons() { return []; },
     async listMaterials() { return []; },
     async listExams() { return []; },
-    async listSessions() { return []; },
+    async listClassSessions() { return []; },
     async listNotifications() { return []; },
     async listClassMessages() { return []; },
     async listDirectMessages() { return []; },
@@ -537,7 +537,6 @@ export function createMockBackend() {
     async deleteSession() { throw fail("not-configured"); },
     async createNotification() { throw fail("not-configured"); },
     async sendClassMessage() { throw fail("not-configured"); },
-    async sendDirectMessage() { throw fail("not-configured"); },
 
 
     /* ------------------------------ المرحلة 3 ------------------------------ */
@@ -545,7 +544,11 @@ export function createMockBackend() {
     async listAssignments() { return []; },
     async listMyExams() { return []; },
     async myChildren() { return []; },
-    async listSessions() { return []; },
+    async listSessions(classId) {
+      return classId ? this.listClassSessions(classId) : this.listLoginSessions();
+    },
+
+    async listLoginSessions() { return []; },
     async childProgress() { return { exams: [], assignments: [] }; },
     async submitAssignment() { throw fail("not-configured"); },
     async submitExam() { throw fail("not-configured"); },
@@ -556,7 +559,6 @@ export function createMockBackend() {
     async recordSession() { return null; },
     async revokeSession() { throw fail("not-configured"); },
     async clearOldSessions() { return { deleted: 0 }; },
-    async markNotificationRead() { throw fail("not-configured"); },
 
     /* ------------------------------ طلبات الانضمام ------------------------------ */
     async listTeachersForStudent() { return []; },

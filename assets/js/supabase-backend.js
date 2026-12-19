@@ -597,8 +597,8 @@ export function createSupabaseBackend(config) {
       return { id: data.id };
     },
 
-    async cancelSubscription(id) {
-      const { error } = await client.from("subscriptions").update({ status: "cancelled" }).eq("id", id);
+    async cancelPlatformSubscription(id) {
+      const { error } = await client.from("subscriptions").update({ status: "cancelled" }).eq("id", id).select("id").single();
       if (error) throw mapError(error);
       return { id, status: "cancelled" };
     },
@@ -867,7 +867,7 @@ export function createSupabaseBackend(config) {
     },
 
     /* ------------------------------ جدول الحصص ------------------------------ */
-    async listSessions(classId) {
+    async listClassSessions(classId) {
       const { data, error } = await client.from("class_sessions").select("*")
         .eq("class_id", classId).order("starts_at", { ascending: true });
       if (error) throw mapError(error);
@@ -948,23 +948,18 @@ export function createSupabaseBackend(config) {
     },
 
     async listDirectMessages(studentId, limit = 100) {
-      const { data, error } = await client.from("messages").select("*")
-        .eq("recipient_id", studentId).order("created_at", { ascending: true }).limit(limit);
-      if (error) throw mapError(error);
-      return (data || []).map((m) => ({
-        id: m.id, senderId: m.sender_id, recipientId: m.recipient_id, body: m.body,
-        createdAt: m.created_at ? new Date(m.created_at).getTime() : null
-      }));
-    },
-
-    async sendDirectMessage(studentId, body) {
       const { data: session } = await client.auth.getSession();
       const uid = session?.session?.user?.id;
-      if (!uid) throw fail("لازم تسجّل دخول الأول");
-      const { data, error } = await client.from("messages")
-        .insert({ sender_id: uid, recipient_id: studentId, body }).select("id").single();
-      if (error) throw mapError(error);
-      return { id: data.id };
+      if (!uid) return [];
+      const get = (from, to) => client.from("messages").select("*")
+        .eq("sender_id", from).eq("recipient_id", to).is("class_id", null)
+        .order("created_at", { ascending: false }).limit(limit);
+      const [sent, received] = await Promise.all([get(uid, studentId), get(studentId, uid)]);
+      if (sent.error || received.error) throw mapError(sent.error || received.error);
+      return [...(sent.data || []), ...(received.data || [])].map((m) => ({
+        id: m.id, senderId: m.sender_id, recipientId: m.recipient_id, body: m.body,
+        createdAt: m.created_at ? new Date(m.created_at).getTime() : null
+      })).sort((a, b) => a.createdAt - b.createdAt).slice(-limit);
     },
 
     /* ==========================================================================
@@ -1881,7 +1876,11 @@ export function createSupabaseBackend(config) {
       return { id: data.id };
     },
 
-    async listSessions() {
+    async listSessions(classId) {
+      return classId ? this.listClassSessions(classId) : this.listLoginSessions();
+    },
+
+    async listLoginSessions() {
       const { data: session } = await client.auth.getSession();
       const uid = session?.session?.user?.id;
       if (!uid) return [];
@@ -1911,13 +1910,6 @@ export function createSupabaseBackend(config) {
         .delete().eq("user_id", uid).lt("created_at", cutoff).select("id");
       if (error) throw mapError(error);
       return { deleted: (data || []).length };
-    },
-
-    async markNotificationRead(id) {
-      const { error } = await client.from("notifications")
-        .update({ read_at: new Date().toISOString() }).eq("id", id);
-      if (error) throw mapError(error);
-      return { id };
     },
 
     /* ------------------------------ الدعم الفني ------------------------------ */
