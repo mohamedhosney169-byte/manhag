@@ -46,6 +46,7 @@
           <button class="tab" type="button" data-tab="assignments" role="tab">الواجبات</button>
           <button class="tab" type="button" data-tab="exams" role="tab">الاختبارات</button>
           <button class="tab" type="button" data-tab="board" role="tab">السبورة</button>
+          <button class="tab" type="button" data-tab="decks" role="tab">العروض</button>
           <button class="tab" type="button" data-tab="notifications" role="tab">إشعاراتي</button>
         </div>
 
@@ -106,6 +107,15 @@
             </div>
           </div>
           <div id="boardHost"></div>
+        </section>
+
+        <section id="tab-decks" hidden>
+          <div class="card" style="margin-bottom:1rem">
+            <div class="card__head">
+              <div><h3>عروض الفصل</h3><p class="muted small">السلايدات اللي المعلم نشرها — اضغط "اعرض" للتنقل بينها.</p></div>
+            </div>
+          </div>
+          <div id="decksHost"></div>
         </section>
 
         <section id="tab-notifications" hidden>
