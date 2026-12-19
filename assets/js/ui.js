@@ -177,9 +177,26 @@ export function setBusy(btn, busy, busyText = "لحظة…") {
 export function showError(node, message) {
   if (!node) return;
   if (!message) { node.hidden = true; node.textContent = ""; return; }
+  node.setAttribute("role", "alert");
   node.hidden = false;
   node.textContent = message;
 }
+
+/** حالة موحّدة للقوائم والجداول، مع زر إعادة محاولة حقيقي عند فشل القراءة. */
+export function listState(node, { kind = "empty", iconName = "info", title, detail = "", retry, columns } = {}) {
+  if (!node) return;
+  node.setAttribute("aria-busy", String(kind === "loading"));
+  const role = kind === "error" ? "alert" : "status";
+  const html = `<div class="empty collection-state">
+    ${kind === "loading" ? '<div class="skeleton" aria-hidden="true"></div>' : icon(iconName)}
+    <div role="${role}"><strong>${esc(title)}</strong>${detail ? `<p>${esc(detail)}</p>` : ""}</div>
+    ${retry ? '<button class="btn btn--ghost btn--sm" type="button" data-list-retry>إعادة المحاولة</button>' : ""}
+  </div>`;
+  node.innerHTML = columns ? `<tr><td colspan="${Number(columns)}">${html}</td></tr>` : html;
+  if (retry) node.querySelector("[data-list-retry]")?.addEventListener("click", () => retry());
+}
+
+export function listReady(node) { node?.setAttribute("aria-busy", "false"); }
 
 /* ------------------------------ الثيم (فاتح/داكن) ------------------------------ */
 const THEME_KEY = "edu_theme";
@@ -243,6 +260,142 @@ function navItems(role) {
  * يبني القائمة العلوية والجانبية.
  * @param {{active:string, profile:object, title:string, subtitle?:string}} opts
  */
+/** تركيز وعزل وضع العرض بملء الشاشة. الدالة الراجعة تُحرر التركيز عند الإغلاق. */
+export function focusLayer(layer, title, close) {
+  const opener = document.activeElement;
+  const siblings = [...document.body.children].filter((el) => el !== layer && !el.inert && !el.matches('script,style,.toasts'));
+  siblings.forEach((el) => { el.inert = true; });
+  layer.setAttribute("role", "dialog");
+  layer.setAttribute("aria-modal", "true");
+  layer.setAttribute("aria-label", title);
+  const controls = () => [...layer.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),[tabindex="0"]')].filter((el) => el.getClientRects().length);
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); close(); return; }
+    if (e.key !== "Tab") return;
+    const items = controls(), first = items[0], last = items.at(-1);
+    if (!items.includes(document.activeElement) || (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first)?.focus();
+    }
+  };
+  layer.addEventListener("keydown", onKey);
+  (controls()[0] || layer)?.focus();
+  return () => {
+    layer.removeEventListener("keydown", onKey);
+    siblings.forEach((el) => { el.inert = false; });
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+  };
+}
+
+function wireShellAccess() {
+  const main = qs("main");
+  if (main && !qs(".skip-link")) {
+    if (!main.id) main.id = "main-content";
+    main.tabIndex = -1;
+    const skip = document.createElement("a");
+    skip.className = "skip-link";
+    skip.href = `#${main.id}`;
+    skip.textContent = "انتقل للمحتوى";
+    skip.addEventListener("click", (e) => {
+      e.preventDefault();
+      main.focus();
+      main.scrollIntoView({ block: "start" });
+    });
+    document.body.prepend(skip);
+  }
+
+  qsa('[role="tablist"]').forEach((list, i) => {
+    if (list.dataset.accessWired) return;
+    list.dataset.accessWired = "true";
+    if (!list.hasAttribute("aria-label") && !list.hasAttribute("aria-labelledby")) list.setAttribute("aria-label", "أقسام الصفحة");
+    const tabs = qsa('[role="tab"][data-tab]', list);
+    tabs.forEach((tab) => {
+      const panel = document.getElementById(`tab-${tab.dataset.tab}`);
+      if (!panel) return;
+      if (!tab.id) tab.id = `section-tab-${i}-${tab.dataset.tab}`;
+      tab.setAttribute("aria-controls", panel.id);
+      panel.setAttribute("role", "tabpanel");
+      panel.setAttribute("aria-labelledby", tab.id);
+      panel.tabIndex = 0;
+    });
+    const sync = () => tabs.forEach((tab) => {
+      const active = tab.classList.contains("is-active");
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+    });
+    const observer = new MutationObserver(sync);
+    tabs.forEach((tab) => observer.observe(tab, { attributes: true, attributeFilter: ["class"] }));
+    list.addEventListener("keydown", (e) => {
+      const from = tabs.indexOf(e.target);
+      if (from < 0 || !tabs.length) return;
+      const rtl = getComputedStyle(list).direction === "rtl";
+      const offset = e.key === "ArrowRight" ? (rtl ? -1 : 1) : e.key === "ArrowLeft" ? (rtl ? 1 : -1) : 0;
+      const index = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : offset ? (from + tabs.length + offset) % tabs.length : -1;
+      if (index < 0) return;
+      e.preventDefault();
+      tabs[index].click();
+      tabs[index].focus();
+    });
+    sync();
+  });
+
+  const modals = qsa(".modal");
+  if (!modals.length || document.body.dataset.modalAccess) return;
+  document.body.dataset.modalAccess = "true";
+  let active = null;
+  let opener = null;
+  let trigger = null;
+  let inertNodes = [];
+  const controls = () => Array.from((active?.element || document).querySelectorAll(
+    'button:not(:disabled), [href], input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]'
+  )).filter((el) => el.getClientRects().length && !el.closest('[inert]'));
+  document.addEventListener("click", (e) => {
+    if (active && !active.element.contains(e.target)) return;
+    trigger = e.target.closest('button,[href],[tabindex]') || document.activeElement;
+  }, true);
+  const syncModal = (entries) => {
+    const opening = [...entries].reverse().map((entry) => entry.target).find((el) => !el.hidden);
+    const element = opening || (active && !active.element.hidden ? active.element : [...modals].reverse().find((el) => !el.hidden));
+    if (element === active?.element) return;
+    inertNodes.forEach((el) => { el.inert = false; });
+    inertNodes = [];
+    const previous = active;
+    const target = opener;
+    active = element ? { element } : null;
+    opener = element ? (trigger?.isConnected ? trigger : document.activeElement) : null;
+    if (!element) {
+      if (previous && target?.isConnected && target.getClientRects().length) target.focus({ preventScroll: true });
+      return;
+    }
+    for (let node = element; node.parentElement && node !== document.body; node = node.parentElement) {
+      [...node.parentElement.children].forEach((sibling) => {
+        if (sibling !== node && !sibling.inert && !sibling.matches('script,style,.toasts')) { sibling.inert = true; inertNodes.push(sibling); }
+      });
+    }
+    const dialog = element.querySelector('[role="dialog"]');
+    if (!element.contains(document.activeElement)) {
+      if (dialog) dialog.tabIndex = -1;
+      (controls()[0] || dialog)?.focus();
+    }
+  };
+  const observer = new MutationObserver(syncModal);
+  modals.forEach((el) => observer.observe(el, { attributes: true, attributeFilter: ["hidden"] }));
+  document.addEventListener("keydown", (e) => {
+    if (!active || active.element.hidden) return;
+    if (e.key === "Escape" && !e.defaultPrevented) {
+      const close = active.element.querySelector('[data-close], #addCancel');
+      if (close && !close.disabled) { e.preventDefault(); close.click(); }
+    } else if (e.key === "Tab") {
+      const items = controls();
+      const first = items[0], last = items.at(-1);
+      if (!items.length || !items.includes(document.activeElement) || (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first)?.focus();
+      }
+    }
+  });
+}
+
 export function renderShell({ active = "", profile, title = "", subtitle = "" }) {
   const role = profile?.role || null;
   const name = profile?.profile?.fullName || profile?.meta?.username || "مستخدم";
@@ -283,7 +436,7 @@ export function renderShell({ active = "", profile, title = "", subtitle = "" })
   const topbar = qs("#topbar");
   if (topbar) {
     topbar.innerHTML = `
-      <button class="iconbtn hamburger" id="menuBtn" type="button" aria-label="القائمة">${icon("menu")}</button>
+      <button class="iconbtn hamburger" id="menuBtn" type="button" aria-label="القائمة" aria-expanded="false" aria-controls="sidebar">${icon("menu")}</button>
       <div>
         <div class="topbar__title">${esc(title)}</div>
         ${subtitle ? `<div class="topbar__sub">${esc(subtitle)}</div>` : ""}
@@ -299,17 +452,33 @@ export function renderShell({ active = "", profile, title = "", subtitle = "" })
   overlay.hidden = true;
   document.body.appendChild(overlay);
 
+  const menuButton = qs("#menuBtn");
+  const mobile = window.matchMedia("(max-width: 1024px)");
+  const navAccess = (open) => {
+    if (!sidebar) return;
+    sidebar.inert = mobile.matches && !open;
+    menuButton?.setAttribute("aria-expanded", String(open));
+  };
   const openMenu = () => {
     sidebar?.classList.add("is-open");
     overlay.hidden = false;
+    navAccess(true);
+    sidebar?.querySelector('a[aria-current="page"],a')?.focus();
   };
-  const closeMenu = () => {
+  const closeMenu = (restore = false) => {
+    const wasOpen = sidebar?.classList.contains("is-open");
     sidebar?.classList.remove("is-open");
     overlay.hidden = true;
+    navAccess(false);
+    if (wasOpen && restore && mobile.matches) menuButton?.focus();
   };
-  qs("#menuBtn")?.addEventListener("click", openMenu);
-  overlay.addEventListener("click", closeMenu);
+  navAccess(false);
+  mobile.addEventListener("change", () => closeMenu());
+  menuButton?.addEventListener("click", () => overlay.hidden ? openMenu() : closeMenu(true));
+  overlay.addEventListener("click", () => closeMenu(true));
   sidebar?.addEventListener("click", (e) => { if (e.target.closest("a")) closeMenu(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !overlay.hidden) closeMenu(true); });
+  wireShellAccess();
 
   qs("#themeBtn")?.addEventListener("click", toggleTheme);
   applyTheme(currentTheme());

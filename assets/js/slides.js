@@ -5,6 +5,8 @@
    الطالب بيفتح العروض المنشورة في وضع العرض بس.
    ========================================================================== */
 
+import { focusLayer, listState, listReady } from "./ui.js";
+
 const TEMPLATES = {
   lesson: {
     label: "درس",
@@ -92,13 +94,14 @@ export function presentDeck(deck) {
 
   const stage = wrap.querySelector("[data-pres-stage]");
   const paint = () => { stage.innerHTML = slideHTML(slides[idx], idx, slides.length, tpl); };
-  const close = () => { document.removeEventListener("keydown", onKey); wrap.remove(); };
+  const close = () => { document.removeEventListener("keydown", onKey); wrap.remove(); releaseFocus(); };
+  const releaseFocus = focusLayer(wrap, deck.title || "العرض", close);
   const next = () => { if (idx < slides.length - 1) { idx += 1; paint(); } };
   const prev = () => { if (idx > 0) { idx -= 1; paint(); } };
   const onKey = (e) => {
-    if (e.key === "ArrowLeft" || e.key === "ArrowDown" || e.key === " ") next();
-    if (e.key === "ArrowRight" || e.key === "ArrowUp") prev();
-    if (e.key === "Escape") close();
+    if (e.defaultPrevented) return;
+    if (e.key === "ArrowLeft" || e.key === "ArrowDown" || (e.key === " " && !e.target.closest("button"))) { e.preventDefault(); next(); }
+    if (e.key === "ArrowRight" || e.key === "ArrowUp") { e.preventDefault(); prev(); }
   };
 
   wrap.querySelector("[data-pres-next]").addEventListener("click", next);
@@ -162,15 +165,15 @@ export function mountStudio(host, opts) {
         <div class="row row--between" style="align-items:center;gap:.4rem">
           <strong class="small">سلايد ${i + 1}</strong>
           <div class="row" style="gap:.3rem">
-            <button class="btn btn--ghost btn--sm" type="button" data-slide-up="${i}">↑</button>
-            <button class="btn btn--ghost btn--sm" type="button" data-slide-down="${i}">↓</button>
+            <button class="btn btn--ghost btn--sm" type="button" aria-label="حرّك السلايد ${i + 1} لفوق" data-slide-up="${i}">↑</button>
+            <button class="btn btn--ghost btn--sm" type="button" aria-label="حرّك السلايد ${i + 1} لتحت" data-slide-down="${i}">↓</button>
             <button class="btn btn--danger btn--sm" type="button" data-slide-del="${i}">حذف</button>
           </div>
         </div>
         <div class="field"><label class="tiny">العنوان</label>
-          <input class="input" data-slide-title="${i}" value="${esc(s.title)}"></div>
+          <input class="input" aria-label="عنوان السلايد ${i + 1}" data-slide-title="${i}" value="${esc(s.title)}"></div>
         <div class="field"><label class="tiny">النص (كل سطر = نقطة أو اختيار)</label>
-          <textarea class="textarea" data-slide-body="${i}" style="min-height:70px">${esc(s.body)}</textarea></div>
+          <textarea class="textarea" aria-label="نص السلايد ${i + 1}" data-slide-body="${i}" style="min-height:70px">${esc(s.body)}</textarea></div>
       </div>`;
   }
 
@@ -184,7 +187,7 @@ export function mountStudio(host, opts) {
           <button class="btn btn--ghost btn--sm" type="button" data-deck-close>إغلاق</button>
         </div>
         <div style="padding:0 1rem 1rem">
-          <div class="field"><label>عنوان العرض</label><input class="input" data-deck-title value="${esc(editing.title)}"></div>
+          <div class="field"><label>عنوان العرض</label><input class="input" aria-label="عنوان العرض" data-deck-title value="${esc(editing.title)}"></div>
           <div class="row" style="gap:.4rem;flex-wrap:wrap;margin-bottom:.6rem">
             ${Object.entries(TEMPLATES).map(([k, t]) => `<button class="btn btn--sm ${editing.template === k ? "btn--primary" : "btn--ghost"}" type="button" data-deck-tpl="${k}">${t.label}</button>`).join("")}
           </div>
@@ -210,13 +213,15 @@ export function mountStudio(host, opts) {
   }
 
   async function refresh() {
+    listState(listBox, { kind: "loading", title: "جاري تحميل العروض…" });
     try {
       const res = await api.classDecks(classId);
       decks = res.decks || [];
     } catch (e) {
-      listBox.innerHTML = `<p class="small muted">${esc(e.message || "تعذّر تحميل العروض")}</p>`;
+      listState(listBox, { kind: "error", iconName: "book", title: "تعذّر تحميل العروض", detail: e.message || "", retry: refresh });
       return;
     }
+    listReady(listBox);
     renderList();
   }
 

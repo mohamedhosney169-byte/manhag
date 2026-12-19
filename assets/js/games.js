@@ -2,6 +2,8 @@
    games.js — الألعاب التعليمية: اختيار من متعدد، توصيل، ترتيب + منشئ لعبة
    ========================================================================== */
 
+import { focusLayer, listState, listReady } from "./ui.js";
+
 function esc(v) {
   return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
@@ -39,7 +41,8 @@ export function playGame(game, onDone, opts = {}) {
   document.body.appendChild(wrap);
   const body = wrap.querySelector("[data-g-body]");
   const scoreEl = wrap.querySelector("[data-g-score]");
-  const close = () => { wrap.remove(); };
+  const close = () => { wrap.remove(); releaseFocus(); };
+  const releaseFocus = focusLayer(wrap, game.title || "اللعبة", close);
   wrap.querySelector("[data-g-close]").addEventListener("click", close);
 
   const data = game.data || {};
@@ -70,6 +73,7 @@ export function playGame(game, onDone, opts = {}) {
       <div style="padding:0 1rem 1rem">
         <button class="btn btn--primary" type="button" data-g-again>${failed ? "رجوع لقائمة الألعاب" : "العب تاني"}</button>
       </div>`;
+    body.querySelector("[data-g-again]").focus();
     body.querySelector("[data-g-again]").addEventListener("click", () => { close(); if (!failed) playGame(game, onDone, opts); });
   };
 
@@ -78,6 +82,7 @@ export function playGame(game, onDone, opts = {}) {
     total = items.length;
     let i = 0;
     const draw = () => {
+      if (!wrap.isConnected) return;
       if (i >= items.length) { finish(); return; }
       const it = items[i];
       body.innerHTML = `
@@ -85,6 +90,7 @@ export function playGame(game, onDone, opts = {}) {
         <div style="padding:0 1rem 1rem;display:flex;flex-direction:column;gap:.5rem">
           ${(it.options || []).map((o, k) => `<button class="btn btn--ghost" type="button" data-opt="${k}">${esc(o)}</button>`).join("")}
         </div>`;
+      if (i > 0) { const heading = body.querySelector("h3"); heading.tabIndex = -1; heading.focus(); }
       body.querySelectorAll("[data-opt]").forEach((b) => b.addEventListener("click", () => {
         const k = Number(b.dataset.opt);
         answers[i] = k;
@@ -270,12 +276,12 @@ export function mountGames(host, opts) {
           <button class="btn btn--ghost btn--sm" type="button" data-game-close>إغلاق</button>
         </div>
         <div style="padding:0 1rem 1rem">
-          <div class="field"><label>عنوان اللعبة</label><input class="input" data-game-title value="${esc(editing.title)}"></div>
+          <div class="field"><label>عنوان اللعبة</label><input class="input" aria-label="عنوان اللعبة" data-game-title value="${esc(editing.title)}"></div>
           <div class="row" style="gap:.4rem;flex-wrap:wrap;margin-bottom:.6rem">
             ${Object.entries(KINDS).map(([k, v]) => `<button class="btn btn--sm ${editing.kind === k ? "btn--primary" : "btn--ghost"}" type="button" data-game-kind="${k}">${v.label}</button>`).join("")}
           </div>
           <div class="field"><label>المحتوى</label>
-            <textarea class="textarea" data-game-text style="min-height:160px">${esc(toText(editing.kind, editing.data))}</textarea></div>
+            <textarea class="textarea" aria-label="محتوى اللعبة" data-game-text style="min-height:160px">${esc(toText(editing.kind, editing.data))}</textarea></div>
           <div class="row" style="gap:.4rem;flex-wrap:wrap">
             <button class="btn btn--ghost btn--sm" type="button" data-game-preview>معاينة</button>
             <button class="btn btn--primary btn--sm" type="button" data-game-save>حفظ</button>
@@ -299,7 +305,7 @@ export function mountGames(host, opts) {
           <div style="padding:0 1rem 1rem">
             ${(res.rows || []).length
               ? `<div class="table-wrap"><table class="table"><thead><tr><th>الطالب</th><th>النتيجة</th><th>التاريخ</th></tr></thead><tbody>
-                  ${res.rows.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.score} / ${r.total}</td><td>${esc(new Date(r.at).toLocaleString("ar-EG"))}</td></tr>`).join("")}
+                  ${res.rows.map((r) => `<tr><td data-label="الطالب">${esc(r.name)}</td><td data-label="النتيجة">${r.score} / ${r.total}</td><td data-label="التاريخ">${esc(new Date(r.at).toLocaleString("ar-EG-u-nu-latn"))}</td></tr>`).join("")}
                 </tbody></table></div>`
               : '<p class="small muted">لسه محدش لعب.</p>'}
           </div>
@@ -311,13 +317,15 @@ export function mountGames(host, opts) {
   }
 
   async function refresh() {
+    listState(listBox, { kind: "loading", title: "جاري تحميل الألعاب…" });
     try {
       const res = await api.classGames(classId);
       games = res.games || [];
     } catch (e) {
-      listBox.innerHTML = `<p class="small muted">${esc(e.message || "تعذّر تحميل الألعاب")}</p>`;
+      listState(listBox, { kind: "error", iconName: "cap", title: "تعذّر تحميل الألعاب", detail: e.message || "", retry: refresh });
       return;
     }
+    listReady(listBox);
     renderList();
   }
 
