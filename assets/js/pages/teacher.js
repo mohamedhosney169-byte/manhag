@@ -73,6 +73,7 @@ if (session) {
     if (name === "studio") loadStudio();
     if (name === "games") loadGames();
     if (name === "lab") loadLab();
+    else lab?.pause?.();
     if (name === "homework") loadHomework();
   }
 

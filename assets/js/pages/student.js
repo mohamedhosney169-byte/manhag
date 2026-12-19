@@ -91,6 +91,7 @@ if (session) {
     if (name === "decks") loadDecks();
     if (name === "games") loadGames();
     if (name === "lab") loadLab();
+    else lab?.pause?.();
   }
 
   async function loadClasses() {
