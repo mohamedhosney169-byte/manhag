@@ -8,6 +8,7 @@
 
 const COLORS = ["#0f172a", "#dc2626", "#2563eb", "#16a34a", "#f59e0b", "#7c3aed"];
 const WIDTHS = [2, 4, 7, 12];
+const COLOR_NAMES = ["أسود", "أحمر", "أزرق", "أخضر", "برتقالي", "بنفسجي"];
 
 export function mountWhiteboard(host, opts) {
   const api = opts.api;
@@ -17,7 +18,8 @@ export function mountWhiteboard(host, opts) {
   let pages = [];
   let index = 0;
   let ops = [];
-  let redo = [];
+  let history = [], future = [];
+  let busy = false;
   let tool = "pen";
   let color = COLORS[0];
   let width = WIDTHS[1];
@@ -37,9 +39,9 @@ export function mountWhiteboard(host, opts) {
         <button class="btn btn--ghost btn--sm" type="button" data-wb-tool="image">صورة</button>
         <button class="btn btn--ghost btn--sm" type="button" data-wb-tool="eraser">ممحاة</button>
         <span class="wb__sep"></span>
-        <span class="wb__colors">${COLORS.map((c) => `<button class="wb__dot" type="button" data-wb-color="${c}" style="background:${c}" aria-label="لون"></button>`).join("")}</span>
+        <span class="wb__colors">${COLORS.map((c, i) => `<button class="wb__dot" type="button" data-wb-color="${c}" style="background:${c}" aria-label="${COLOR_NAMES[i]}"></button>`).join("")}</span>
         <span class="wb__sep"></span>
-        <span class="wb__widths">${WIDTHS.map((w, i) => `<button class="wb__w" type="button" data-wb-width="${w}" aria-label="سُمك">${i + 1}</button>`).join("")}</span>
+        <span class="wb__widths">${WIDTHS.map((w, i) => `<button class="wb__w" type="button" data-wb-width="${w}" aria-label="سُمك الخط ${i + 1}">${i + 1}</button>`).join("")}</span>
         <span class="wb__sep"></span>
         <button class="btn btn--ghost btn--sm" type="button" data-wb-undo>تراجع</button>
         <button class="btn btn--ghost btn--sm" type="button" data-wb-redo>إعادة</button>
@@ -47,7 +49,7 @@ export function mountWhiteboard(host, opts) {
       </div>
       <div class="wb__pages">
         <button class="btn btn--ghost btn--sm" type="button" data-wb-prev>السابقة</button>
-        <span class="small" data-wb-pageno>صفحة 1</span>
+        <span class="small" role="status" data-wb-pageno>صفحة 1</span>
         <button class="btn btn--ghost btn--sm" type="button" data-wb-next>التالية</button>
         <button class="btn btn--primary btn--sm" type="button" data-wb-new ${canEdit ? "" : "hidden"}>+ صفحة</button>
         <button class="btn btn--ok btn--sm" type="button" data-wb-save ${canEdit ? "" : "hidden"}>حفظ الصفحة</button>
@@ -55,7 +57,7 @@ export function mountWhiteboard(host, opts) {
       </div>
     </div>
     <div class="wb__stage">
-      <canvas width="1200" height="700" data-wb-canvas></canvas>
+      <canvas width="1200" height="700" data-wb-canvas role="img" aria-label="رسم السبورة"></canvas>
     </div>
     <input type="file" accept="image/*" data-wb-file hidden>
   `;
@@ -71,11 +73,35 @@ export function mountWhiteboard(host, opts) {
     if (opts.onStatus) opts.onStatus(msg);
   }
 
+  function renderControls() {
+    q("[data-wb-undo]").disabled = busy || !history.length;
+    q("[data-wb-redo]").disabled = busy || !future.length;
+    q("[data-wb-clear]").disabled = busy || !ops.length;
+    q("[data-wb-prev]").disabled = busy || index <= 0;
+    q("[data-wb-next]").disabled = busy || index >= pages.length - 1;
+    q("[data-wb-new]").disabled = busy;
+    q("[data-wb-save]").disabled = busy;
+    q("[data-wb-del]").disabled = busy || !pages[index]?.id;
+  }
+
+  function record(next) {
+    history.push(ops);
+    if (history.length > 60) history.shift();
+    ops = next;
+    future = [];
+    dirty = true;
+  }
+
   function drawAll() {
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, cv.width, cv.height);
     for (const op of ops) drawOp(op);
     if (drawing) drawOp(drawing);
+    if (!drawing) {
+      const texts = ops.filter((op) => op.type === "text").map((op) => op.text).filter(Boolean);
+      cv.setAttribute("aria-label", `رسم السبورة، ${ops.length} عناصر${texts.length ? `، النص: ${texts.join("، ")}` : ""}`);
+      renderControls();
+    }
   }
 
   function drawOp(op) {
@@ -131,15 +157,13 @@ export function mountWhiteboard(host, opts) {
   }
 
   cv.addEventListener("pointerdown", (e) => {
-    if (!canEdit) return;
+    if (!canEdit || busy || !pages.length) return;
     cv.setPointerCapture(e.pointerId);
     const [x, y] = pos(e);
     if (tool === "text") {
       const text = prompt("اكتب النص:");
       if (!text) return;
-      ops.push({ type: "text", color, width, x1: x, y1: y, text });
-      redo = [];
-      dirty = true;
+      record([...ops, { type: "text", color, width, x1: x, y1: y, text }]);
       drawAll();
       return;
     }
@@ -165,17 +189,18 @@ export function mountWhiteboard(host, opts) {
 
   cv.addEventListener("pointerup", () => {
     if (!drawing) return;
-    ops.push(drawing);
+    record([...ops, drawing]);
     drawing = null;
-    redo = [];
-    dirty = true;
     drawAll();
   });
+
+  cv.addEventListener("pointercancel", () => { drawing = null; drawAll(); });
 
   fileInput.addEventListener("change", () => {
     const file = fileInput.files && fileInput.files[0];
     fileInput.value = "";
-    if (!file) return;
+    if (!file || busy) return;
+    const targetPage = pages[index];
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
@@ -183,9 +208,8 @@ export function mountWhiteboard(host, opts) {
         const maxW = cv.width * 0.6;
         const w = Math.min(maxW, img.width);
         const h = (img.height / img.width) * w;
-        ops.push({ type: "image", img: reader.result, _el: img, x1: 60, y1: 60, x2: 60 + w, y2: 60 + h });
-        redo = [];
-        dirty = true;
+        if (pages[index] !== targetPage || busy) return;
+        record([...ops, { type: "image", img: reader.result, _el: img, x1: 60, y1: 60, x2: 60 + w, y2: 60 + h }]);
         drawAll();
       };
       img.src = reader.result;
@@ -195,34 +219,34 @@ export function mountWhiteboard(host, opts) {
 
   root.querySelectorAll("[data-wb-tool]").forEach((b) => b.addEventListener("click", () => {
     tool = b.dataset.wbTool;
-    root.querySelectorAll("[data-wb-tool]").forEach((x) => x.classList.toggle("is-on", x === b));
+    initSelection("data-wb-tool", tool);
   }));
   root.querySelectorAll("[data-wb-color]").forEach((b) => b.addEventListener("click", () => {
     color = b.dataset.wbColor;
-    root.querySelectorAll("[data-wb-color]").forEach((x) => x.classList.toggle("is-on", x === b));
+    initSelection("data-wb-color", color);
   }));
   root.querySelectorAll("[data-wb-width]").forEach((b) => b.addEventListener("click", () => {
     width = Number(b.dataset.wbWidth);
-    root.querySelectorAll("[data-wb-width]").forEach((x) => x.classList.toggle("is-on", x === b));
+    initSelection("data-wb-width", width);
   }));
 
   q("[data-wb-undo]").addEventListener("click", () => {
-    if (!ops.length) return;
-    redo.push(ops.pop());
+    if (busy || !history.length) return;
+    future.push(ops);
+    ops = history.pop();
     dirty = true;
     drawAll();
   });
   q("[data-wb-redo]").addEventListener("click", () => {
-    if (!redo.length) return;
-    ops.push(redo.pop());
+    if (busy || !future.length) return;
+    history.push(ops);
+    ops = future.pop();
     dirty = true;
     drawAll();
   });
   q("[data-wb-clear]").addEventListener("click", () => {
-    if (!ops.length || !confirm("مسح كل اللي على الصفحة؟")) return;
-    redo = ops.slice();
-    ops = [];
-    dirty = true;
+    if (busy || !ops.length || !confirm("مسح كل اللي على الصفحة؟")) return;
+    record([]);
     drawAll();
   });
 
@@ -248,14 +272,14 @@ export function mountWhiteboard(host, opts) {
 
   function renderPager() {
     q("[data-wb-pageno]").textContent = `صفحة ${pages[index] ? pages[index].pageNo : 1} من ${Math.max(pages.length, 1)}`;
-    q("[data-wb-prev]").disabled = index <= 0;
-    q("[data-wb-next]").disabled = index >= pages.length - 1;
+    renderControls();
   }
 
   function loadPage() {
     const p = pages[index];
     ops = p ? hydrate(p.data && p.data.ops) : [];
-    redo = [];
+    history = [];
+    future = [];
     dirty = false;
     if (p && p.title) setStatus(p.title);
     drawAll();
@@ -273,17 +297,20 @@ export function mountWhiteboard(host, opts) {
     });
   }
 
+  const mayLeavePage = () => !busy && (!dirty || confirm("فيه تغييرات مش محفوظة. تسيب الصفحة من غير حفظ؟"));
+
   q("[data-wb-prev]").addEventListener("click", () => {
-    if (index <= 0) return;
+    if (index <= 0 || !mayLeavePage()) return;
     index -= 1;
     loadPage();
   });
   q("[data-wb-next]").addEventListener("click", () => {
-    if (index >= pages.length - 1) return;
+    if (index >= pages.length - 1 || !mayLeavePage()) return;
     index += 1;
     loadPage();
   });
   q("[data-wb-new]").addEventListener("click", () => {
+    if (!mayLeavePage()) return;
     const nextNo = pages.reduce((m, p) => Math.max(m, p.pageNo), 0) + 1;
     pages.push({ pageNo: nextNo, title: null, data: { ops: [] } });
     index = pages.length - 1;
@@ -293,31 +320,36 @@ export function mountWhiteboard(host, opts) {
 
   q("[data-wb-save]").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
-    const p = pages[index] || { pageNo: 1 };
-    btn.disabled = true;
+    const p = pages[index];
+    if (!p || busy || drawing) return;
+    busy = true;
+    renderControls();
+    const data = { ops: serialize() };
     btn.textContent = "بيتحفظ…";
     try {
       const blob = await new Promise((res) => cv.toBlob(res, "image/png"));
       let imagePath = p.imagePath || null;
       try { imagePath = await api.uploadWhiteboardImage(classId, p.pageNo, blob); } catch (err) { imagePath = p.imagePath || null; }
-      const saved = await api.saveWhiteboardPage(classId, p.pageNo, p.title, { ops: serialize() }, imagePath);
+      const saved = await api.saveWhiteboardPage(classId, p.pageNo, p.title, data, imagePath);
       p.imagePath = imagePath;
-      p.data = { ops: serialize() };
+      p.data = data;
       if (saved && saved.id) p.id = saved.id;
       dirty = false;
       setStatus("اتحفظت ✓");
     } catch (err) {
       setStatus(err.message || "تعذّر الحفظ");
     }
-    btn.disabled = false;
+    busy = false;
+    renderControls();
     btn.textContent = "حفظ الصفحة";
   });
 
-  q("[data-wb-del]").addEventListener("click", async (e) => {
+  q("[data-wb-del]").addEventListener("click", async () => {
     const p = pages[index];
     if (!p || !p.id) { setStatus("الصفحة دي لسه متحفظتش"); return; }
     if (!confirm("حذف الصفحة دي؟")) return;
-    e.currentTarget.disabled = true;
+    busy = true;
+    renderControls();
     try {
       await api.deleteWhiteboardPage(p.id);
       pages.splice(index, 1);
@@ -328,17 +360,23 @@ export function mountWhiteboard(host, opts) {
     } catch (err) {
       setStatus(err.message || "تعذّر الحذف");
     }
-    e.currentTarget.disabled = false;
+    busy = false;
+    renderControls();
   });
 
-  tool = canEdit ? "pen" : "pen";
-  root.querySelector('[data-wb-tool="pen"]')?.classList.add("is-on");
-  root.querySelector(`[data-wb-color="${COLORS[0]}"]`)?.classList.add("is-on");
-  root.querySelector(`[data-wb-width="${WIDTHS[1]}"]`)?.classList.add("is-on");
+  const initSelection = (attribute, value) => root.querySelectorAll(`[${attribute}]`).forEach((el) => {
+    const active = el.getAttribute(attribute) === String(value);
+    el.classList.toggle("is-on", active);
+    el.setAttribute("aria-pressed", String(active));
+  });
+  initSelection("data-wb-tool", tool);
+  initSelection("data-wb-color", color);
+  initSelection("data-wb-width", width);
+  renderControls();
 
   return {
     refresh,
-    isDirty: () => dirty,
+    isDirty: () => dirty || busy,
     destroy: () => { host.innerHTML = ""; }
   };
 }

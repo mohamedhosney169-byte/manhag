@@ -913,6 +913,17 @@ export function createSupabaseBackend(config) {
       }));
     },
 
+    async listStudentNotifications(limit = 30) {
+      const { data, error } = await client.rpc("student_notifications_v12", { p_limit: limit });
+      if (error?.code === "PGRST202" || error?.code === "42883") {
+        // قبل تشغيل v12، رسائل الفصل تظهر لكن لا ندّعي أن قراءتها تُحفظ لكل طالب.
+        return (await this.listNotifications(limit)).map((n) => ({ ...n, markable: !!n.recipientId }));
+      }
+      if (error) throw mapError(error);
+      return (data || []).map((n) => ({ id: n.id, title: n.title, body: n.body || "", kind: n.kind,
+        createdAt: n.at, readAt: n.readAt, markable: true }));
+    },
+
     async createNotification({ classId, recipientId, title, body, kind }) {
       const { data: session } = await client.auth.getSession();
       const uid = session?.session?.user?.id;

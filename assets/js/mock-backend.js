@@ -514,6 +514,7 @@ export function createMockBackend() {
     async listExams() { return []; },
     async listClassSessions() { return []; },
     async listNotifications() { return []; },
+    async listStudentNotifications() { return []; },
     async listClassMessages() { return []; },
     async listDirectMessages() { return []; },
     async findUserForClass() { return null; },

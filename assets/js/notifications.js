@@ -104,7 +104,8 @@ export function mountBell(tries = 0) {
     if (panel.hidden) openPanel(); else closePanel();
   });
   ui.qs("#bellReadAll")?.addEventListener("click", async () => {
-    try { await api.markAllNotificationsRead(); } catch (e) {}
+    try { await api.markAllNotificationsRead(); }
+    catch { ui.toast("تعذّر تعليم الإشعارات كمقروءة", "err"); return; }
     await loadFeed();
     await refreshCounts();
   });
@@ -112,9 +113,11 @@ export function mountBell(tries = 0) {
     const item = e.target.closest("[data-notif]");
     if (!item) return;
     e.stopPropagation();
-    try { await api.markNotificationRead(item.dataset.notif); } catch (err) {}
-    item.classList.remove("is-unread");
-    refreshCounts();
+    try {
+      await api.markNotificationRead(item.dataset.notif);
+      item.classList.remove("is-unread");
+      refreshCounts();
+    } catch { ui.toast("تعذّر حفظ حالة قراءة الإشعار", "err"); }
     const link = item.dataset.link;
     if (link) location.href = link;
   });
