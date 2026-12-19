@@ -26,14 +26,17 @@ function pendulumExperiment(host) {
             <input class="input" type="range" min="1.6" max="24.8" step="0.1" value="9.8" data-pend-g>
             <span class="small" data-pend-g-val>9.8</span>
           </label>
-          <button class="btn btn--primary btn--sm" type="button" data-pend-toggle>تشغيل</button>
+          <label class="field" style="margin:0">زاوية البداية (درجة)
+            <input class="input" type="range" min="-68" max="68" value="24" data-pend-angle>
+          </label>
+          <button class="btn btn--primary btn--sm" type="button" data-pend-toggle aria-pressed="false">تشغيل</button>
           <button class="btn btn--ghost btn--sm" type="button" data-pend-reset>تصفير</button>
         </div>
         <div class="lab__readout">
           <span>الزمن الدوري النظري: <strong data-pend-t>—</strong> ث</span>
-          <span>الزاوية الابتدائية: <strong data-pend-a>—</strong>°</span>
+          <span>الزاوية اللحظية: <strong data-pend-a>—</strong>°</span>
         </div>
-        <div class="lab__stage"><canvas width="900" height="420" data-pend-canvas></canvas></div>
+        <div class="lab__stage"><canvas width="900" height="420" role="img" aria-label="رسم حركة البندول" data-pend-canvas></canvas></div>
       </div>
     </div>`;
 
@@ -41,6 +44,7 @@ function pendulumExperiment(host) {
   const ctx = cv.getContext("2d");
   const lenInput = host.querySelector("[data-pend-len]");
   const gInput = host.querySelector("[data-pend-g]");
+  const angleInput = host.querySelector("[data-pend-angle]");
   const lenVal = host.querySelector("[data-pend-len-val]");
   const gVal = host.querySelector("[data-pend-g-val]");
   const tOut = host.querySelector("[data-pend-t]");
@@ -49,7 +53,7 @@ function pendulumExperiment(host) {
 
   const PIVOT = { x: 450, y: 40 };
   const PX_PER_M = 170;
-  let angle = 0.42;      // radians
+  let angle = Number(angleInput.value) * Math.PI / 180;      // radians
   let omega = 0;
   let running = false;
   let raf = null;
@@ -125,12 +129,14 @@ function pendulumExperiment(host) {
     running = true;
     last = 0;
     toggle.textContent = "إيقاف";
+    toggle.setAttribute("aria-pressed", "true");
     raf = requestAnimationFrame(step);
   }
 
   function stop() {
     running = false;
     toggle.textContent = "تشغيل";
+    toggle.setAttribute("aria-pressed", "false");
     if (raf) cancelAnimationFrame(raf);
     raf = null;
   }
@@ -138,7 +144,18 @@ function pendulumExperiment(host) {
   toggle.addEventListener("click", () => { running ? stop() : start(); });
   host.querySelector("[data-pend-reset]").addEventListener("click", () => {
     stop();
-    angle = 0.42;
+    lenInput.value = lenInput.defaultValue;
+    gInput.value = gInput.defaultValue;
+    angleInput.value = angleInput.defaultValue;
+    lenVal.textContent = lenInput.value;
+    gVal.textContent = gInput.value;
+    angle = Number(angleInput.value) * Math.PI / 180;
+    omega = 0;
+    draw();
+  });
+  angleInput.addEventListener("input", () => {
+    stop();
+    angle = Number(angleInput.value) * Math.PI / 180;
     omega = 0;
     draw();
   });
@@ -159,7 +176,8 @@ function pendulumExperiment(host) {
     const dx = x - PIVOT.x;
     const dy = Math.max(20, y - PIVOT.y);
     angle = Math.atan2(dx, dy);
-    angle = Math.max(-1.2, Math.min(1.2, angle));
+    angle = Math.max(-68 * Math.PI / 180, Math.min(68 * Math.PI / 180, angle));
+    angleInput.value = String(Math.round(angle * 180 / Math.PI));
     omega = 0;
     draw();
   };
@@ -167,6 +185,7 @@ function pendulumExperiment(host) {
   cv.addEventListener("pointerdown", (e) => { dragging = true; stop(); setFromPointer(e); cv.setPointerCapture(e.pointerId); });
   cv.addEventListener("pointermove", (e) => { if (dragging) setFromPointer(e); });
   cv.addEventListener("pointerup", () => { dragging = false; });
+  cv.addEventListener("pointercancel", () => { dragging = false; });
 
   draw();
   return () => stop();
@@ -194,7 +213,7 @@ function ohmExperiment(host) {
           <span>التيار I: <strong data-ohm-i>—</strong> أمبير</span>
           <span>القدرة P: <strong data-ohm-p>—</strong> وات</span>
         </div>
-        <div class="lab__stage"><canvas width="900" height="360" data-ohm-canvas></canvas></div>
+        <div class="lab__stage"><canvas width="900" height="360" role="img" aria-label="رسم الدائرة الكهربائية" data-ohm-canvas></canvas></div>
       </div>
     </div>`;
 
@@ -307,6 +326,7 @@ export function mountLabs(host) {
   const stop2 = ohmExperiment(host.querySelector("[data-lab2]"));
 
   return {
+    pause: stop1,
     destroy: () => { if (stop1) stop1(); if (stop2) stop2(); }
   };
 }

@@ -56,6 +56,7 @@ export function mountWhiteboard(host, opts) {
         <button class="btn btn--danger btn--sm" type="button" data-wb-del ${canEdit ? "" : "hidden"}>حذف الصفحة</button>
       </div>
     </div>
+    <p class="small muted" data-wb-page-title hidden></p>
     <div class="wb__stage">
       <canvas width="1200" height="700" data-wb-canvas role="img" aria-label="رسم السبورة"></canvas>
     </div>
@@ -281,7 +282,9 @@ export function mountWhiteboard(host, opts) {
     history = [];
     future = [];
     dirty = false;
-    if (p && p.title) setStatus(p.title);
+    const title = q("[data-wb-page-title]");
+    title.textContent = p?.title || "";
+    title.hidden = !title.textContent;
     drawAll();
     renderPager();
   }

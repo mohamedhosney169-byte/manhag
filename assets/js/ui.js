@@ -147,11 +147,16 @@ function toastHost() {
 }
 
 export function toast(message, type = "info", ms = 4200) {
+  const host = toastHost();
+  const previous = [...host.children].find((item) => item.dataset.type === type && item.textContent === String(message));
+  if (previous) previous.remove();
+  while (host.childElementCount >= 2) host.firstElementChild.remove();
   const el = document.createElement("div");
   el.className = `toast${type === "ok" ? " toast--ok" : type === "err" ? " toast--err" : ""}`;
-  el.setAttribute("role", "status");
+  el.dataset.type = type;
+  el.setAttribute("role", type === "err" ? "alert" : "status");
   el.textContent = message;
-  toastHost().appendChild(el);
+  host.appendChild(el);
   setTimeout(() => {
     el.style.transition = "opacity .2s";
     el.style.opacity = "0";
