@@ -1365,6 +1365,45 @@ export function createSupabaseBackend(config) {
       return { id: data.id };
     },
 
+    /* ---------------- المرحلة 13: الألعاب ---------------- */
+    async classGames(classId) {
+      const { data, error } = await client.rpc("class_games", { p_class: classId });
+      if (error) throw mapError(error);
+      return data || { isTeacher: false, games: [] };
+    },
+    async saveGame(payload) {
+      const { data, error } = await client.rpc("save_game", {
+        p_class: payload.classId,
+        p_id: payload.id || null,
+        p_kind: payload.kind,
+        p_title: payload.title,
+        p_data: payload.data || {},
+        p_publish: !!payload.publish
+      });
+      if (error) throw mapError(error);
+      return data;
+    },
+    async deleteGame(id) {
+      const { data, error } = await client.rpc("delete_game", { p_id: id });
+      if (error) throw mapError(error);
+      return data;
+    },
+    async submitGameResult(gameId, score, total, detail) {
+      const { data, error } = await client.rpc("submit_game_result", {
+        p_game: gameId,
+        p_score: Number(score),
+        p_total: Number(total),
+        p_detail: detail || {}
+      });
+      if (error) throw mapError(error);
+      return data;
+    },
+    async gameResults(gameId) {
+      const { data, error } = await client.rpc("game_results_board", { p_game: gameId });
+      if (error) throw mapError(error);
+      return data || { plays: 0, students: 0, average: null, rows: [] };
+    },
+
     /* ---------------- المرحلة 12: الاستوديو (سلايدات) ---------------- */
     async classDecks(classId) {
       const { data, error } = await client.rpc("class_decks", { p_class: classId });
