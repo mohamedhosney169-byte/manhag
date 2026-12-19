@@ -362,12 +362,12 @@ export function createSupabaseBackend(config) {
     /* ------------------------------ إدارة المستخدمين ------------------------------ */
     listUsers: fetchUsers,
 
-    watchUsers(cb) {
-      fetchUsers().then(cb).catch((e) => console.error(e));
+    watchUsers(cb, onError = console.error) {
+      fetchUsers().then(cb).catch(onError);
       const channel = client
         .channel("profiles-manager")
         .on("postgres_changes", { event: "*", schema: "public", table: "profiles" }, () => {
-          fetchUsers().then(cb).catch((e) => console.error(e));
+          fetchUsers().then(cb).catch(onError);
         })
         .subscribe();
       return () => { client.removeChannel(channel); };
@@ -435,12 +435,12 @@ export function createSupabaseBackend(config) {
     /* ------------------------------ طلبات الانضمام ------------------------------ */
     listRoleRequests: fetchRequests,
 
-    watchRoleRequests(cb) {
-      fetchRequests().then(cb).catch((e) => console.error(e));
+    watchRoleRequests(cb, onError = console.error) {
+      fetchRequests().then(cb).catch(onError);
       const channel = client
         .channel("requests-manager")
         .on("postgres_changes", { event: "*", schema: "public", table: "role_requests" }, () => {
-          fetchRequests().then(cb).catch((e) => console.error(e));
+          fetchRequests().then(cb).catch(onError);
         })
         .subscribe();
       return () => { client.removeChannel(channel); };
