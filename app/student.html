@@ -70,7 +70,14 @@
         <section id="tab-subs" hidden>
           <div class="card" style="margin-bottom:1rem">
             <div class="card__head">
-              <div><h3>اشتراكاتي مع المعلمين</h3><p class="muted small">حالة كل اشتراك، ومتى بينتهي، والدفع اللي مستني تأكيد.</p></div>
+              <div><h3>اشتراكاتي</h3><p class="muted small">اشتراك المحتوى مع المعلم، فصولك، الحصص، وكل اللي ساري أو خلص.</p></div>
+            </div>
+            <div class="tabs" role="tablist" style="padding:0 .6rem .5rem;flex-wrap:wrap">
+              <button class="tab is-active" type="button" data-subtab="content" role="tab">اشتراك المدرس <span class="count" id="cntContent">0</span></button>
+              <button class="tab" type="button" data-subtab="classes" role="tab">اشتراك الفصل <span class="count" id="cntClasses">0</span></button>
+              <button class="tab" type="button" data-subtab="sessions" role="tab">الحصص <span class="count" id="cntSessions">0</span></button>
+              <button class="tab" type="button" data-subtab="active" role="tab">السارية <span class="count" id="cntActive">0</span></button>
+              <button class="tab" type="button" data-subtab="ended" role="tab">المنتهية والملغية <span class="count" id="cntEnded">0</span></button>
             </div>
           </div>
           <div id="subsList" class="stack"></div>
