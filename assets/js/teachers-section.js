@@ -61,8 +61,9 @@ export function teacherCardsHTML(teachers, opts = {}) {
               <strong class="small">${ui.esc(c.name)}</strong>
               <span class="tiny muted">${ui.esc(c.gradeLevel || "فصل")} · ${c.studentsCount} طالب</span>
             </div>
-            <div style="flex:0 0 auto;display:flex;align-items:center;gap:.4rem">
+            <div style="flex:0 0 auto;display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;justify-content:flex-end">
               ${st ? `<span class="badge badge--${st.key}">${st.label}</span>` : ""}
+              <a class="btn btn--ghost btn--sm" href="teacher-profile.html?id=${encodeURIComponent(t.teacherId)}">شوف ملف المعلم</a>
               ${c.joined || c.requestStatus === "pending" || !canJoin
                 ? ""
                 : `<button class="btn btn--primary btn--sm" type="button" data-join-class="${c.id}">اطلب الانضمام</button>`}
