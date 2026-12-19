@@ -1365,6 +1365,142 @@ export function createSupabaseBackend(config) {
       return { id: data.id };
     },
 
+    /* ---------------- المرحلة 11: الحضور + تصحيح الواجبات ---------------- */
+    async markAttendance(classId, date, rows) {
+      const { data, error } = await client.rpc("mark_attendance", {
+        p_class: classId,
+        p_date: date || null,
+        p_rows: rows || []
+      });
+      if (error) throw mapError(error);
+      return data;
+    },
+    async classAttendance(classId, date) {
+      const { data, error } = await client.rpc("class_attendance", {
+        p_class: classId,
+        p_date: date || null
+      });
+      if (error) throw mapError(error);
+      return data || { date, students: [] };
+    },
+    async attendanceReport(classId) {
+      const { data, error } = await client.rpc("attendance_report", { p_class: classId });
+      if (error) throw mapError(error);
+      return data || [];
+    },
+    async studentAttendance(studentId) {
+      const { data, error } = await client.rpc("student_attendance", { p_student: studentId || null });
+      if (error) throw mapError(error);
+      return data || { summary: null, recent: [] };
+    },
+    async classAssignments(classId) {
+      const { data, error } = await client.rpc("class_assignments", { p_class: classId });
+      if (error) throw mapError(error);
+      return data || [];
+    },
+    async saveAssignment(payload) {
+      const { data, error } = await client.rpc("save_assignment", {
+        p_class: payload.classId,
+        p_id: payload.id || null,
+        p_title: payload.title,
+        p_description: payload.description || null,
+        p_due: payload.dueAt || null,
+        p_max: payload.maxScore === undefined || payload.maxScore === null ? null : Number(payload.maxScore)
+      });
+      if (error) throw mapError(error);
+      return data;
+    },
+    async assignmentSubmissions(assignmentId) {
+      const { data, error } = await client.rpc("assignment_submissions_board", { p_assignment: assignmentId });
+      if (error) throw mapError(error);
+      return data || { submissions: [], maxScore: 10 };
+    },
+    async gradeSubmission(assignmentId, studentId, score, feedback) {
+      const { data, error } = await client.rpc("grade_submission", {
+        p_assignment: assignmentId,
+        p_student: studentId,
+        p_score: score === null || score === undefined ? null : Number(score),
+        p_feedback: feedback || null
+      });
+      if (error) throw mapError(error);
+      return data;
+    },
+
+    /* ---------------- المرحلة 10: دردشة لحظية + أصدقاء + إشعارات ---------------- */
+    async myFriends() {
+      const { data, error } = await client.rpc("my_friends");
+      if (error) throw mapError(error);
+      return data || { friends: [], incoming: [], outgoing: [] };
+    },
+    async addFriend(query) {
+      const { data, error } = await client.rpc("add_friend", { p_query: query });
+      if (error) throw mapError(error);
+      return data;
+    },
+    async decideFriendRequest(id, accept) {
+      const { data, error } = await client.rpc("decide_friend_request", { p_id: id, p_accept: !!accept });
+      if (error) throw mapError(error);
+      return data;
+    },
+    async openThread(otherId) {
+      const { data, error } = await client.rpc("open_thread", { p_other: otherId });
+      if (error) throw mapError(error);
+      return data;
+    },
+    async myThreads() {
+      const { data, error } = await client.rpc("my_threads");
+      if (error) throw mapError(error);
+      return data || [];
+    },
+    async threadMessages(threadId) {
+      const { data, error } = await client.rpc("thread_messages", { p_thread: threadId });
+      if (error) throw mapError(error);
+      return data || [];
+    },
+    async sendDirectMessage(threadId, body) {
+      const { data, error } = await client.rpc("send_chat_message", { p_thread: threadId, p_body: body });
+      if (error) throw mapError(error);
+      return data;
+    },
+    async setTyping(threadId) {
+      const { error } = await client.rpc("set_typing", { p_thread: threadId });
+      if (error) return null;
+      return true;
+    },
+    async threadTyping(threadId) {
+      const { data, error } = await client.rpc("thread_typing", { p_thread: threadId });
+      if (error) return [];
+      return data || [];
+    },
+    async inboxCounts() {
+      const { data, error } = await client.rpc("inbox_counts");
+      if (error) return { notifications: 0, messages: 0 };
+      return data || { notifications: 0, messages: 0 };
+    },
+    async notificationsFeed(limit = 20) {
+      const { data, error } = await client.rpc("notifications_feed", { p_limit: limit });
+      if (error) throw mapError(error);
+      return data || [];
+    },
+    async markNotificationRead(id) {
+      const { error } = await client.rpc("mark_notification_read", { p_id: id });
+      if (error) throw mapError(error);
+      return true;
+    },
+    async markAllNotificationsRead() {
+      const { data, error } = await client.rpc("mark_all_notifications_read");
+      if (error) throw mapError(error);
+      return data;
+    },
+    subscribeInbox({ onMessage, onTyping, onNotification } = {}) {
+      const ch = client.channel(`inbox-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "chat_messages" }, (p) => onMessage && onMessage(p.new))
+        .on("postgres_changes", { event: "*", schema: "public", table: "chat_typing" }, (p) => onTyping && onTyping(p.new))
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications" }, (p) => onNotification && onNotification(p.new))
+        .subscribe();
+      return () => { try { client.removeChannel(ch); } catch (e) {} };
+    },
+
     async setLessonPreview(id, isPreview) {
       const { error } = await client.from("lessons").update({ is_preview: !!isPreview }).eq("id", id);
       if (error) throw mapError(error);
