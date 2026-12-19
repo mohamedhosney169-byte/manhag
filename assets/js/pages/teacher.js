@@ -5,6 +5,7 @@ import { requireSession } from "../guard.js";
 import * as ui from "../ui.js";
 import { mountWhiteboard } from "../whiteboard.js";
 import { mountStudio } from "../slides.js";
+import { mountGames } from "../games.js";
 
 ui.initTheme();
 ui.applyAppName();
@@ -53,7 +54,7 @@ if (session) {
 
   function showTab(name) {
     ui.qsa(".tab").forEach((t) => t.classList.toggle("is-active", t.dataset.tab === name));
-    ["classes", "students", "joins", "subs", "comm", "courses", "curriculum", "exams", "homework", "attendance", "board", "studio", "sessions", "notifications", "chat"].forEach((k) => {
+    ["classes", "students", "joins", "subs", "comm", "courses", "curriculum", "exams", "homework", "attendance", "board", "studio", "games", "sessions", "notifications", "chat"].forEach((k) => {
       const sec = ui.qs(`#tab-${k}`);
       if (sec) sec.hidden = k !== name;
     });
@@ -67,6 +68,7 @@ if (session) {
     if (name === "attendance") loadAttendance();
     if (name === "board") loadBoard();
     if (name === "studio") loadStudio();
+    if (name === "games") loadGames();
     if (name === "homework") loadHomework();
   }
 
@@ -879,6 +881,17 @@ if (session) {
           </ol>
         </details>
       </div>`).join("");
+  }
+
+  /* ------------------------------ الألعاب ------------------------------ */
+  let games = null;
+
+  async function loadGames() {
+    const host = ui.qs("#gamesHost");
+    if (!host) return;
+    if (!currentId) { host.innerHTML = '<p class="small muted">اختار فصل الأول.</p>'; return; }
+    if (!games) games = mountGames(host, { api, classId: currentId, canEdit: true });
+    else await games.refresh();
   }
 
   /* ------------------------------ الاستوديو ------------------------------ */
