@@ -39,6 +39,9 @@ const ICONS = {
   phone: '<path d="M6.5 3h3l1.5 4-2 1.5a12 12 0 0 0 5.5 5.5L16 12l4 1.5v3a2.5 2.5 0 0 1-2.7 2.5A16.5 16.5 0 0 1 3.5 5.7 2.5 2.5 0 0 1 6 3Z"/>',
   lock: '<rect x="4" y="10" width="16" height="10" rx="2.5"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/>',
   bell: '<path d="M18 8a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6Z"/><path d="M10.5 20a2 2 0 0 0 3 0"/>',
+  chat: '<path d="M21 12a8 8 0 0 1-8 8H8l-4 3v-5.5A8 8 0 0 1 13 4a8 8 0 0 1 8 8Z"/>',
+  send: '<path d="M4 12 20 4l-6 16-3-7-7-1Z"/>',
+  friends: '<circle cx="9" cy="9" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6S14 16 14.6 19"/><circle cx="17" cy="10" r="2.6"/><path d="M15.5 19c.3-2 1.5-3.4 3.5-3.4 1 0 1.8.3 2.4.9"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/>',
   chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   trash: '<path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/>',
@@ -75,6 +78,23 @@ export function fmtDateTime(ts) {
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return "—";
   return `${dateFmt.format(d)} — ${timeFmt.format(d)}`;
+}
+
+/**
+ * وقت زي تطبيقات المحادثة: النهاردة → الساعة بس، إمبارح → "إمبارح"،
+ * وأي يوم أقدم → التاريخ.
+ */
+export function fmtChatTime(ts) {
+  if (!ts) return "";
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "";
+  const now = new Date();
+  const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  if (sameDay(d, now)) return timeFmt.format(d);
+  const y = new Date(now);
+  y.setDate(now.getDate() - 1);
+  if (sameDay(d, y)) return "إمبارح";
+  return dateFmt.format(d);
 }
 
 /* ------------------------------ الشارات ------------------------------ */
@@ -204,6 +224,8 @@ function navItems(role) {
     { key: "home", href: "home.html", label: "الرئيسية", icon: "home" },
     { key: "wallet", href: "wallet.html", label: "الرصيد", icon: "chart" },
     { key: "store", href: "store.html", label: "المتجر", icon: "book" },
+    { key: "chats", href: "chats.html", label: "المحادثات", icon: "chat", badge: "chats" },
+    { key: "friends", href: "chats.html#friends", label: "الأصدقاء", icon: "friends" },
     { key: "manager", href: "manager.html", label: "لوحة المدير", icon: "shield", roles: ["manager"] },
     { key: "subscriptions", href: "subscriptions.html", label: "الاشتراكات", icon: "chart", roles: ["manager"] },
     { key: "teacher", href: "teacher.html", label: "لوحة المعلم", icon: "book", roles: ["teacher", "manager"] },
@@ -241,6 +263,7 @@ export function renderShell({ active = "", profile, title = "", subtitle = "" })
         ${navItems(role).map((i) => `
           <a href="${i.href}" class="${i.key === active ? "is-active" : ""}" ${i.key === active ? 'aria-current="page"' : ""}>
             ${icon(i.icon)}<span>${esc(i.label)}</span>
+            ${i.badge ? `<span class="nav__badge" data-nav-badge="${i.badge}" hidden>0</span>` : ""}
           </a>`).join("")}
       </nav>
       <div class="sidebar__foot">
