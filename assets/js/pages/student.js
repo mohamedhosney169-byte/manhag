@@ -7,6 +7,7 @@ import { teacherCardsHTML, loadTeacherDirectory, requestJoin } from "../teachers
 import { mountWhiteboard } from "../whiteboard.js";
 import { mountStudio } from "../slides.js";
 import { mountGames } from "../games.js";
+import { mountLabs } from "../labs.js";
 
 ui.initTheme();
 ui.applyAppName();
@@ -26,6 +27,14 @@ if (session) {
   let activeExam = null;
 
   const cur = () => classes.find((c) => c.id === currentId) || null;
+
+  let lab = null;
+
+  function loadLab() {
+    const host = ui.qs("#labHost");
+    if (!host) return;
+    if (!lab) lab = mountLabs(host);
+  }
 
   let games = null;
 
@@ -61,13 +70,14 @@ if (session) {
 
   function showTab(name) {
     ui.qsa(".tab[data-tab]").forEach((t) => t.classList.toggle("is-active", t.dataset.tab === name));
-    ["classes", "teachers", "subs", "lessons", "assignments", "exams", "board", "decks", "games", "notifications"].forEach((k) => {
+    ["classes", "teachers", "subs", "lessons", "assignments", "exams", "board", "decks", "games", "lab", "notifications"].forEach((k) => {
       ui.qs(`#tab-${k}`).hidden = k !== name;
     });
     ui.qs("#classBar").hidden = !currentId || name === "classes" || name === "teachers" || name === "subs" || name === "notifications";
     if (name === "board") loadBoard();
     if (name === "decks") loadDecks();
     if (name === "games") loadGames();
+    if (name === "lab") loadLab();
   }
 
   async function loadClasses() {

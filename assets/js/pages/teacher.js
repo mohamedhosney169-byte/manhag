@@ -6,6 +6,7 @@ import * as ui from "../ui.js";
 import { mountWhiteboard } from "../whiteboard.js";
 import { mountStudio } from "../slides.js";
 import { mountGames } from "../games.js";
+import { mountLabs } from "../labs.js";
 
 ui.initTheme();
 ui.applyAppName();
@@ -54,7 +55,7 @@ if (session) {
 
   function showTab(name) {
     ui.qsa(".tab").forEach((t) => t.classList.toggle("is-active", t.dataset.tab === name));
-    ["classes", "students", "joins", "subs", "comm", "courses", "curriculum", "exams", "homework", "attendance", "board", "studio", "games", "sessions", "notifications", "chat"].forEach((k) => {
+    ["classes", "students", "joins", "subs", "comm", "courses", "curriculum", "exams", "homework", "attendance", "board", "studio", "games", "lab", "sessions", "notifications", "chat"].forEach((k) => {
       const sec = ui.qs(`#tab-${k}`);
       if (sec) sec.hidden = k !== name;
     });
@@ -69,6 +70,7 @@ if (session) {
     if (name === "board") loadBoard();
     if (name === "studio") loadStudio();
     if (name === "games") loadGames();
+    if (name === "lab") loadLab();
     if (name === "homework") loadHomework();
   }
 
@@ -881,6 +883,15 @@ if (session) {
           </ol>
         </details>
       </div>`).join("");
+  }
+
+  /* ------------------------------ المعمل ------------------------------ */
+  let lab = null;
+
+  function loadLab() {
+    const host = ui.qs("#labHost");
+    if (!host) return;
+    if (!lab) lab = mountLabs(host);
   }
 
   /* ------------------------------ الألعاب ------------------------------ */
