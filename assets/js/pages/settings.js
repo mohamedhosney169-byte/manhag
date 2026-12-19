@@ -89,7 +89,7 @@ if (session) {
     const box = ui.qs("#sessionsList");
     if (!box) return;
     try {
-      const list = await api.listSessions();
+      const list = await api.listLoginSessions();
       box.innerHTML = list.length
         ? list.map((s) => `
             <div class="row row--between" style="border-bottom:1px solid var(--line);padding:.4rem 0">

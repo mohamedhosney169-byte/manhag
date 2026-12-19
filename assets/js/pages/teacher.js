@@ -125,7 +125,7 @@ if (session) {
       api.listLessons(currentId),
       api.listMaterials(currentId),
       api.listExams(currentId),
-      api.listSessions(currentId)
+      api.listClassSessions(currentId)
     ]);
     students = st; units = un; lessons = ls; materials = mt; exams = ex; sessions = se;
     renderStudents(); renderCurriculum(); renderExams(); renderSessions(); fillStudentSelects();
@@ -144,7 +144,7 @@ if (session) {
       classMsgs = await api.listClassMessages(currentId);
       renderChat();
       const dmId = ui.qs("#dmStudent")?.value;
-      if (dmId) { dmMsgs = await api.listDirectMessages(dmId); renderDm(); }
+      if (dmId) await loadDm(dmId);
     } catch (err) { ui.toast(err.message || "تعذّرت الدردشة", "err"); }
   }
 
@@ -1181,7 +1181,7 @@ if (session) {
     const box = ui.qs("#dmChat");
     if (!box) return;
     box.innerHTML = dmMsgs.length
-      ? dmMsgs.map((m) => bubble(m, m.senderId === me.meta.uid)).join("")
+      ? dmMsgs.map((m) => bubble(m, m.mine ?? m.senderId === me.meta.uid)).join("")
       : `<p class="small muted">مفيش رسائل فردية بعد.</p>`;
     box.scrollTop = box.scrollHeight;
   }
@@ -1544,26 +1544,54 @@ if (session) {
     }
   };
 
-  ui.qs("#dmStudent").addEventListener("change", async () => {
-    const id = ui.qs("#dmStudent").value;
-    if (!id) return;
-    dmHint(id);
-    dmMsgs = await api.listDirectMessages(id);
-    renderDm();
+  async function loadDm(studentId) {
+    const selected = () => ui.qs("#dmStudent").value === studentId;
+    if (!selected()) return;
+    const box = ui.qs("#dmChat");
+    if (!studentId) { dmMsgs = []; renderDm(); return; }
+    box.innerHTML = '<p class="small muted" role="status">جاري تحميل المحادثة…</p>';
+    try {
+      const thread = await api.openThread(studentId);
+      const [latest, older] = await Promise.all([
+        api.threadMessages(thread.threadId),
+        api.listDirectMessages(studentId).catch(() => [])
+      ]);
+      if (!selected()) return;
+      dmMsgs = [...older, ...latest.map((m) => ({ ...m, createdAt: m.at }))]
+        .sort((a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0));
+      renderDm();
+    } catch (err) {
+      if (selected()) box.innerHTML = `<p class="small muted" role="status">${ui.esc(err.message || "تعذّر فتح المحادثة")}</p>`;
+    }
+  }
+
+  ui.qs("#dmStudent").addEventListener("change", (e) => {
+    dmHint(e.target.value);
+    loadDm(e.target.value);
   });
 
+  let sendingDm = false;
   ui.qs("#dmForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const input = ui.qs("#dmInput");
     const id = ui.qs("#dmStudent").value;
-    const body = input.value.trim();
-    if (!body || !id) return;
-    input.value = "";
+    const original = input.value;
+    const body = original.trim();
+    if (!body || !id || sendingDm) return;
+    sendingDm = true;
+    const button = e.currentTarget.querySelector('[type="submit"]');
+    ui.setBusy(button, true, "بيتبعت…");
     try {
-      await api.sendDirectMessage(id, body);
-      dmMsgs = await api.listDirectMessages(id);
-      renderDm();
-    } catch (err) { ui.toast(err.message || "تعذّر الإرسال", "err"); }
+      const thread = await api.openThread(id);
+      await api.sendDirectMessage(thread.threadId, body);
+      if (input.value === original) input.value = "";
+      await loadDm(id);
+    } catch (err) {
+      ui.toast(err.message || "تعذّر الإرسال", "err");
+    } finally {
+      sendingDm = false;
+      ui.setBusy(button, false);
+    }
   });
 
   ui.qs("#refreshChatBtn").addEventListener("click", loadChat);
@@ -1664,8 +1692,8 @@ if (session) {
     if (dmBtn) {
       showTab("chat");
       ui.qs("#dmStudent").value = dmBtn.dataset.dmStudent;
-      dmMsgs = await api.listDirectMessages(dmBtn.dataset.dmStudent);
-      renderDm();
+      dmHint(dmBtn.dataset.dmStudent);
+      await loadDm(dmBtn.dataset.dmStudent);
       ui.qs("#dmInput").focus();
       return;
     }

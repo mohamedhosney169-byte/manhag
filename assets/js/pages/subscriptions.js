@@ -597,7 +597,7 @@ if (session) {
     if (!confirm("إلغاء الاشتراك؟ السجل بيفضل موجود بحالة «ملغي».")) return;
     ui.setBusy(btn, true, "…");
     try {
-      await api.cancelSubscription(btn.dataset.cancelSub);
+      await api.cancelPlatformSubscription(btn.dataset.cancelSub);
       await loadAll();
       ui.toast("تم إلغاء الاشتراك", "ok");
     } catch (err) {
