@@ -3,7 +3,7 @@
    مفيش أي كود خاص بقاعدة بيانات هنا، فتقدر تعدّل الشكل براحتك.
    ========================================================================== */
 
-import { APP, ROLES } from "./config.js?v=20261219-1045";
+import { APP, ROLES } from "./config.js?v=20261219-1055";
 
 /* ------------------------------ اختيار عناصر ------------------------------ */
 export const qs = (sel, root = document) => root.querySelector(sel);
@@ -247,7 +247,7 @@ function navItems(role) {
     { key: "wallet", href: "wallet.html", label: "الرصيد", icon: "chart" },
     { key: "store", href: "store.html", label: "المتجر", icon: "book" },
     { key: "chats", href: "chats.html", label: "المحادثات", icon: "chat", badge: "chats" },
-    { key: "friends", href: "chats.html#friends", label: "الأصدقاء", icon: "friends" },
+    { key: "friends", href: "chats.html#friends", label: role === "teacher" ? "المعلمين" : "الأصدقاء", icon: "friends" },
     { key: "manager", href: "manager.html", label: "لوحة المدير", icon: "shield", roles: ["manager"] },
     { key: "subscriptions", href: "subscriptions.html", label: "الاشتراكات", icon: "chart", roles: ["manager"] },
     { key: "teacher", href: "teacher.html", label: "لوحة المعلم", icon: "book", roles: ["teacher", "manager"] },
@@ -542,7 +542,7 @@ export function renderShell({ active = "", profile, title = "", subtitle = "" })
   }
   wireShellAccess();
   if (role && !document.querySelector(".bottomnav")) {
-    import("./bottomnav.js?v=20261219-1045").then(({ mountBottomNav }) => mountBottomNav(role)).catch((err) => console.warn(err));
+    import("./bottomnav.js?v=20261219-1055").then(({ mountBottomNav }) => mountBottomNav(role)).catch((err) => console.warn(err));
   }
 
   qs("#themeBtn")?.addEventListener("click", toggleTheme);
