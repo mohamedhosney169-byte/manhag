@@ -952,3 +952,36 @@ textarea:focus-visible,
   cursor: pointer;
 }
 .bnsheet__chip.is-active { border-color: var(--brand-500); color: var(--brand-500); background: var(--brand-soft); }
+
+/* الجداول اللي ليها data-label بتتحول كروت على الموبايل */
+@media (max-width: 768px) {
+  table:has(td[data-label]) { display: block; min-width: 0; }
+  table:has(td[data-label]) thead { display: none; }
+  table:has(td[data-label]) tbody,
+  table:has(td[data-label]) tr { display: block; }
+  table:has(td[data-label]) tr {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    padding: .55rem .85rem;
+    margin-bottom: .6rem;
+    box-shadow: var(--shadow-1);
+  }
+  table:has(td[data-label]) td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .8rem;
+    padding: .3rem 0;
+    border: 0;
+    text-align: end;
+  }
+  table:has(td[data-label]) td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: .8rem;
+    font-weight: 600;
+    flex: 0 0 auto;
+  }
+  table:has(td[data-label]) td:empty { display: none; }
+}
